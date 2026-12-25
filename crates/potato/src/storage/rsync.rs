@@ -210,7 +210,7 @@ impl Storage for RsyncStorage {
             .await?;
         let mut command = Command::new("rsync");
         command
-            .arg("-r")
+            .arg("--archive")
             .arg("--ignore-existing")
             .arg("--chmod=F644,D755");
         command
