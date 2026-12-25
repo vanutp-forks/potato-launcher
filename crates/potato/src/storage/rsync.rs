@@ -217,7 +217,8 @@ impl Storage for RsyncStorage {
             .arg("-e")
             .arg(format!("ssh {}", shell_words::join(self.ssh_options())));
         if supports_progress2().await {
-            command.arg("--info=progress2");
+            command.arg("--info=progress2").arg("-s"); // s stands for sane behavior
+            // -s is technically supported from 3.0 but supports_progress2() check for 3.1 but whatever
         }
         command
             .arg(format!("{}/", staging.path().display()))
