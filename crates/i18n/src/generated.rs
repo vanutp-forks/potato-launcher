@@ -447,7 +447,6 @@ pub mod instances {
             "remove" => Some(remove()),
             "resync" => Some(resync()),
             "resync_desc" => Some(resync_desc()),
-            "set_opts" => Some(set_opts()),
             "status_available" => Some(status_available()),
             "status_failed" => Some(status_failed()),
             "status_installed" => Some(status_installed()),
@@ -775,12 +774,6 @@ pub mod instances {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Скачать недостающие и изменённые файлы.",
             _ => "Download missing or changed files.",
-        }
-    }
-    pub fn set_opts() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Сохранить",
-            _ => "Save",
         }
     }
     pub fn status_available() -> &'static str {

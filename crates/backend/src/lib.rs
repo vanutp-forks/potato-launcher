@@ -1788,21 +1788,19 @@ impl BackendState {
             });
             return;
         }
-        let Some(path) = path.filter(|path| !path.is_empty()) else {
-            log::warn!("Ignoring request to clear Java path for instance {instance}");
-            return;
-        };
-        let Some(required_version) = self.required_java_version_for(&instance) else {
-            log::error!("Missing required Java version for instance {instance}");
-            return;
-        };
-        let java_path = std::path::Path::new(&path);
-        if !utils::java::check_java(&required_version, java_path).await {
-            tx.send(MessageToFrontend::JavaPathInvalid(instance));
-            return;
+        let path = path.filter(|path| !path.is_empty());
+        if let Some(path) = &path {
+            let Some(required_version) = self.required_java_version_for(&instance) else {
+                log::error!("Missing required Java version for instance {instance}");
+                return;
+            };
+            if !utils::java::check_java(&required_version, Path::new(path)).await {
+                tx.send(MessageToFrontend::JavaPathInvalid(instance));
+                return;
+            }
         }
         if let Err(err) = self
-            .update_instance_settings(&instance, |settings| settings.java_path = Some(path))
+            .update_instance_settings(&instance, |settings| settings.java_path = path)
             .await
         {
             log::error!("Failed to save Java path for instance {instance}: {err:#}");

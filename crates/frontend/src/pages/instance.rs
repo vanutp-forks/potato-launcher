@@ -118,13 +118,20 @@ impl InstancesPage {
                                         cx,
                                     )),
                             )
-                            .child(div().w(px(180.0)).child(primary_action(
-                                &instance,
-                                &accounts,
-                                self.data.backend_sender.clone(),
-                                page,
-                                cx,
-                            ))),
+                            .child(
+                                div()
+                                    .w(px(180.0))
+                                    .capture_any_mouse_down(cx.listener(|page, _, window, cx| {
+                                        page.save_focused_input(window, cx)
+                                    }))
+                                    .child(primary_action(
+                                        &instance,
+                                        &accounts,
+                                        self.data.backend_sender.clone(),
+                                        page,
+                                        cx,
+                                    )),
+                            ),
                     )
                     .child(
                         TabBar::new("instance-tabs")
@@ -404,32 +411,11 @@ impl InstancesPage {
             }
         });
 
-        let jvm_opts = h_flex()
-            .w_full()
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .child(Textarea::new(&self.jvm_opts_input).small()),
-            )
-            .child(
-                Button::new("save-jvm-opts")
-                    .small()
-                    .outline()
-                    .label(t::instances::set_opts())
-                    .on_click({
-                        let input = self.jvm_opts_input.clone();
-                        let sender = sender.clone();
-                        let handle = handle.clone();
-                        move |_, _, cx| {
-                            let value = input.read(cx).value().trim().to_string();
-                            sender.send(MessageToBackend::SetInstanceJvmOpts {
-                                instance: handle.clone(),
-                                opts: (!value.is_empty()).then_some(value),
-                            });
-                        }
-                    }),
-            );
+        let jvm_opts = h_flex().w_full().gap_2().child(
+            div()
+                .flex_1()
+                .child(Textarea::new(&self.jvm_opts_input).small()),
+        );
 
         v_flex()
             .gap_6()
@@ -506,27 +492,6 @@ impl InstancesPage {
                 h_flex()
                     .gap_2()
                     .child(div().flex_1().child(Input::new(&input).small()))
-                    .child(
-                        Button::new("java-set")
-                            .small()
-                            .outline()
-                            .label(t::instances::set_opts())
-                            .on_click({
-                                let input = input.clone();
-                                let sender = sender.clone();
-                                let handle = handle.clone();
-                                cx.listener(move |page, _, _, cx| {
-                                    let value = input.read(cx).value().trim().to_string();
-                                    page.data
-                                        .java_resolve
-                                        .update(cx, |cache, cx| cache.clear_invalid(&handle, cx));
-                                    sender.send(MessageToBackend::SetInstanceJavaPath {
-                                        instance: handle.clone(),
-                                        path: (!value.is_empty()).then_some(value),
-                                    });
-                                })
-                            }),
-                    )
                     .child(
                         Button::new("java-find")
                             .small()

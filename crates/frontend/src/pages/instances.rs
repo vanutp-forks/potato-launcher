@@ -150,12 +150,20 @@ impl InstancesPage {
                 &jvm_opts_input,
                 window,
                 move |page, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. }) {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                         Self::save_jvm_opts(page, window, cx);
                     }
                 },
             ),
-            on_enter(&java_path_input, Self::save_java_path, window, cx),
+            cx.subscribe_in(
+                &java_path_input,
+                window,
+                move |page, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        Self::save_java_path(page, window, cx);
+                    }
+                },
+            ),
             on_enter(
                 &backend_url_input,
                 |page, window, cx| page.add_backend(window, cx),
@@ -282,6 +290,7 @@ impl InstancesPage {
     }
 
     pub fn navigate(&mut self, route: Route, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_focused_input(window, cx);
         let opening_instance =
             matches!(&route, Route::Instance(handle) if self.selected_instance() != Some(handle));
         if let Route::Instance(handle) = &route
@@ -359,6 +368,20 @@ impl InstancesPage {
                 input.set_value(java_path, window, cx)
             }
         });
+    }
+
+    pub(super) fn save_focused_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.jvm_opts_input.focus_handle(cx).is_focused(window) {
+            self.save_jvm_opts(window, cx);
+        } else if self.java_path_input.focus_handle(cx).is_focused(window) {
+            self.save_java_path(window, cx);
+        } else if self
+            .wrapper_command_input
+            .focus_handle(cx)
+            .is_focused(window)
+        {
+            self.save_wrapper_command(cx);
+        }
     }
 
     pub(super) fn save_jvm_opts(&mut self, _: &mut Window, cx: &mut Context<Self>) {
