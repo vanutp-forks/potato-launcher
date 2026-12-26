@@ -20,3 +20,6 @@ futures.workspace = true
 
 [dev-dependencies]
 async_zip.workspace = true
+
+[lints]
+workspace = true

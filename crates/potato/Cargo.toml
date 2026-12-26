@@ -41,3 +41,6 @@ libc = "0.2.191"
 async_zip.workspace = true
 hex = "0.4.3"
 sha1.workspace = true
+
+[lints]
+workspace = true

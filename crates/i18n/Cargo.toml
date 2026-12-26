@@ -12,3 +12,6 @@ indexmap = "2.14.2"
 toml.workspace = true
 
 [dev-dependencies]
+
+[lints]
+workspace = true

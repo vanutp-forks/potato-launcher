@@ -68,3 +68,6 @@ strip = true
 # TODO remove once upstream fixes it
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
+
+[workspace.lints.clippy]
+large_futures = "deny"

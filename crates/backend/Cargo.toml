@@ -41,3 +41,6 @@ winreg.workspace = true
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 self-replace.workspace = true
+
+[lints]
+workspace = true

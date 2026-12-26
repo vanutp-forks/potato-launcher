@@ -23,3 +23,6 @@ reqwest.workspace = true
 oauth2 = "5.0.0"
 uuid = { version = "1.29.3", features = ["serde", "v3", "v4"] }
 open.workspace = true
+
+[lints]
+workspace = true

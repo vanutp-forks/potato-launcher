@@ -28,3 +28,6 @@ winres = "0.1.12"
 minimum_system_version = "10.15"
 # relative to the repo root, where scripts/ci/build-launcher.sh runs cargo bundle
 info_plist_exts = ["packaging/macos/Info.plist.fragment"]
+
+[lints]
+workspace = true

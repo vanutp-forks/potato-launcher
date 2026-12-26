@@ -194,7 +194,7 @@ pub async fn hash_file(path: &Path) -> io::Result<String> {
     let file = fs::File::open(path).await?;
     let mut reader = io::BufReader::new(file);
     let mut hasher = Sha1::new();
-    let mut buffer = [0; 64 * 1024];
+    let mut buffer = vec![0; 64 * 1024];
 
     loop {
         let n = reader.read(&mut buffer).await?;
@@ -842,8 +842,8 @@ pub async fn copy_file_if_different(source: &Path, target: &Path) -> Result<bool
             } else {
                 let mut source_file = fs::File::open(source).await?;
                 let mut target_file = fs::File::open(target).await?;
-                let mut source_buf = [0u8; 64 * 1024];
-                let mut target_buf = [0u8; 64 * 1024];
+                let mut source_buf = vec![0; 64 * 1024];
+                let mut target_buf = vec![0; 64 * 1024];
 
                 loop {
                     let source_n = source_file.read(&mut source_buf).await?;
