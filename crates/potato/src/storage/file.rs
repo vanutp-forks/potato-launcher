@@ -6,7 +6,7 @@ use std::{
 use anyhow::Context;
 use async_trait::async_trait;
 
-use super::{LOCK_KEY, Storage, locked_error};
+use super::{LOCK_KEY, Storage, dir_files, locked_error};
 
 pub struct FileStorage {
     root: PathBuf,
@@ -79,6 +79,13 @@ impl Storage for FileStorage {
                 continue;
             }
             self.put_path(key, source, false).await?;
+        }
+        Ok(())
+    }
+
+    async fn put_dir(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        for (key, source) in dir_files(key, path).await? {
+            self.put_path(&key, &source, false).await?;
         }
         Ok(())
     }

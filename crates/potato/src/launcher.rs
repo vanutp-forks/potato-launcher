@@ -18,7 +18,9 @@ enum Kind {
     MacosDmg,
     MacosArchive,
     LinuxBin,
-    LinuxFlatpak,
+    FlatpakRef,
+    FlatpakBundle,
+    FlatpakRepo,
 }
 
 impl Kind {
@@ -26,7 +28,7 @@ impl Kind {
         match self {
             Kind::WindowsExe => "windows",
             Kind::MacosDmg | Kind::MacosArchive => "macos",
-            Kind::LinuxBin | Kind::LinuxFlatpak => "linux",
+            Kind::LinuxBin | Kind::FlatpakBundle | Kind::FlatpakRepo | Kind::FlatpakRef => "linux",
         }
     }
 
@@ -39,7 +41,9 @@ impl Kind {
             Kind::WindowsExe => "Windows",
             Kind::MacosDmg | Kind::MacosArchive => "macOS",
             Kind::LinuxBin => "Linux",
-            Kind::LinuxFlatpak => "Linux (Flatpak)",
+            Kind::FlatpakRef => "Linux (Flatpak)",
+            Kind::FlatpakRepo => "",
+            Kind::FlatpakBundle => "Linux (Flatpak bundle)",
         }
     }
 
@@ -49,7 +53,9 @@ impl Kind {
             Kind::MacosDmg => "Disk image",
             Kind::MacosArchive => "Archive",
             Kind::LinuxBin => "Binary",
-            Kind::LinuxFlatpak => "Flatpak bundle",
+            Kind::FlatpakRef => "Flatpak",
+            Kind::FlatpakBundle => "Flatpak bundle",
+            Kind::FlatpakRepo => "",
         }
     }
 
@@ -59,18 +65,20 @@ impl Kind {
             Kind::WindowsExe => "windows",
             Kind::MacosDmg | Kind::MacosArchive => "macos",
             Kind::LinuxBin => "linux",
-            Kind::LinuxFlatpak => "flatpak",
+            Kind::FlatpakBundle | Kind::FlatpakRef | Kind::FlatpakRepo => "flatpak",
         }
     }
 }
 
 impl Kind {
-    const ALL: [Kind; 5] = [
+    const ALL: [Kind; 7] = [
         Kind::WindowsExe,
         Kind::MacosDmg,
         Kind::MacosArchive,
         Kind::LinuxBin,
-        Kind::LinuxFlatpak,
+        Kind::FlatpakRef,
+        Kind::FlatpakBundle,
+        Kind::FlatpakRepo,
     ];
 
     /// The file name CI builds, from the launcher name.
@@ -81,7 +89,9 @@ impl Kind {
             Kind::MacosDmg => format!("{name}.dmg"),
             Kind::MacosArchive => format!("{lower}_macos.tar.gz"),
             Kind::LinuxBin => lower,
-            Kind::LinuxFlatpak => format!("{lower}.flatpak"),
+            Kind::FlatpakBundle => format!("{lower}.flatpak"),
+            Kind::FlatpakRef => format!("{lower}.flatpakref"),
+            Kind::FlatpakRepo => "flatpak_repo".to_string(),
         }
     }
 
@@ -92,7 +102,9 @@ impl Kind {
             Kind::MacosDmg => "launcher.dmg",
             Kind::MacosArchive => "launcher_macos.tar.gz",
             Kind::LinuxBin => "launcher",
-            Kind::LinuxFlatpak => "launcher.flatpak",
+            Kind::FlatpakBundle => "launcher.flatpak",
+            Kind::FlatpakRepo => "flatpak_repo",
+            Kind::FlatpakRef => "launcher.flatpakref",
         }
     }
 }
@@ -227,13 +239,12 @@ pub async fn publish_launcher(target: &str, release: LauncherRelease<'_>) -> any
         let Some(kind) = classify(file_name, name) else {
             bail!("don't know which OS {file_name} is for");
         };
-        storage
-            .put_path(
-                &format!("launcher/{}/{}", kind.os(), kind.site_name()),
-                file,
-                kind.executable(),
-            )
-            .await?;
+        let key = format!("launcher/{}/{}", kind.os(), kind.site_name());
+        if file.is_dir() {
+            storage.put_dir(&key, file).await?;
+        } else {
+            storage.put_path(&key, file, kind.executable()).await?;
+        }
         println!("uploaded {file_name}");
         if !touched.contains(&kind.os()) {
             touched.push(kind.os());
@@ -271,6 +282,7 @@ pub async fn publish_launcher(target: &str, release: LauncherRelease<'_>) -> any
             .into_iter()
             .find(|kind| kind.os() == os && kind.site_name() == file_name)
             && kind != Kind::MacosArchive
+            && kind != Kind::FlatpakRepo
         {
             present.push(kind);
         }
@@ -316,7 +328,7 @@ mod tests {
         assert_eq!(classify("potatos_launcher", name), Some(Kind::LinuxBin));
         assert_eq!(
             classify("potatos_launcher.flatpak", name),
-            Some(Kind::LinuxFlatpak)
+            Some(Kind::FlatpakBundle)
         );
         assert_eq!(classify("other.zip", name), None);
     }

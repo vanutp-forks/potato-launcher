@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::bail;
 use async_trait::async_trait;
+use relative_path::PathExt;
 
 pub const LOCK_KEY: &str = ".potato-lock";
 
@@ -14,8 +15,10 @@ pub trait Storage: Send + Sync {
     async fn get(&self, key: &str) -> anyhow::Result<Option<Vec<u8>>>;
     async fn put(&self, key: &str, data: Vec<u8>) -> anyhow::Result<()>;
     async fn put_path(&self, key: &str, path: &Path, executable: bool) -> anyhow::Result<()>;
-    /// Content-addressed, so an existing key can be skipped or rewritten.
+    /// Existing files may or may not be overwritten
     async fn put_objects(&self, files: &[(String, PathBuf)]) -> anyhow::Result<()>;
+    /// Overwrites existing files, but doesn't delete extra ones
+    async fn put_dir(&self, key: &str, path: &Path) -> anyhow::Result<()>;
     async fn list(&self, prefix: &str) -> anyhow::Result<Vec<String>>;
     async fn delete(&self, keys: &[String]) -> anyhow::Result<()>;
     async fn lock(&self) -> anyhow::Result<()>;
@@ -47,6 +50,16 @@ pub async fn locked<T>(
     let value = result?;
     unlocked?;
     Ok(value)
+}
+
+/// Keys and paths of all files in `path`, with top-level files last
+async fn dir_files(key: &str, path: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
+    utils::files::collect_files_recursive(path)
+        .await?
+        .into_iter()
+        .rev()
+        .map(|file| Ok((format!("{key}/{}", file.relative_to(path)?), file)))
+        .collect()
 }
 
 fn locked_error() -> anyhow::Error {

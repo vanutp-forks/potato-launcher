@@ -1,0 +1,8 @@
+[Flatpak Ref]
+Title={{ app_name }}
+Name={{ flatpak_id }}
+SuggestRemoteName={{ app_name_lower }}
+Url={{ launcher_update_url }}/linux/flatpak_repo/
+RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo
+IsRuntime=false
+{{ gpg_key_line }}

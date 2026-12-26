@@ -47,7 +47,7 @@ async fn collect_entries_bfs(root: &Path) -> io::Result<Vec<(PathBuf, std::fs::F
     Ok(entries)
 }
 
-async fn collect_files_recursive(root: &Path) -> io::Result<Vec<PathBuf>> {
+pub async fn collect_files_recursive(root: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(collect_entries_bfs(root)
         .await?
         .into_iter()

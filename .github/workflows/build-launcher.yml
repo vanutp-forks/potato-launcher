@@ -113,9 +113,6 @@ jobs:
       - name: Generate cargo sources
         run: ./scripts/ci/flatpak-sources.sh
 
-      - name: Generate manifest
-        run: ./scripts/ci/flatpak-manifest.sh
-
       - name: Setup GPG
         id: gpg
         # `if` doesn't see secrets directly, so the key is mirrored into env first.
@@ -127,7 +124,19 @@ jobs:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.GPG_PASSPHRASE }}
 
+      - name: Generate manifest
+        env:
+          GPG_FINGERPRINT: ${{ steps.gpg.outputs.fingerprint }}
+        run: |
+          if [ -n "$GPG_FINGERPRINT" ]; then
+            GPG_PUBLIC_KEY="$(gpg --export "$GPG_FINGERPRINT" | base64 -w0)"
+            export GPG_PUBLIC_KEY
+            gpg --export "$GPG_FINGERPRINT" > flatpak-key.gpg
+          fi
+          ./scripts/ci/flatpak-manifest.sh
+
       - name: Build Flatpak package
+        id: flatter
         uses: andyholmes/flatter@main
         with:
           files: |
@@ -135,18 +144,34 @@ jobs:
           arch: x86_64
           gpg-sign: ${{ steps.gpg.outputs.fingerprint }}
           upload-bundles: true
+          flatpak-build-bundle-args: |
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+            ${{ env.LAUNCHER_UPDATE_URL && format('--repo-url={0}/linux/flatpak_repo/', env.LAUNCHER_UPDATE_URL) }}
+            ${{ steps.gpg.outputs.fingerprint && '--gpg-keys=flatpak-key.gpg' }}
 
       - name: Collect Flatpak bundle
         run: |
+          repository="${{ steps.flatter.outputs.repository }}"
           bundle="$(ls -1 ./*.flatpak | head -n1)"
-          mkdir -p build
+          mkdir -p build build_repo
           cp "$bundle" "build/${LOWER_LAUNCHER_NAME}.flatpak"
+          cp -r "$repository" build_repo/flatpak_repo
+          # only generated when LAUNCHER_UPDATE_URL is set
+          if [ -f packaging/flatpak/launcher.flatpakref ]; then
+            cp packaging/flatpak/launcher.flatpakref "build_repo/${LOWER_LAUNCHER_NAME}.flatpakref"
+          fi
 
-      - name: Upload Flatpak artifact
+      - name: Upload Flatpak bundle
         uses: actions/upload-artifact@v7
         with:
           name: launcher-flatpak
           path: build/*
+
+      - name: Upload Flatpak repo
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-repo
+          path: build_repo/*
 
   release:
     name: Release
@@ -167,6 +192,11 @@ jobs:
           pattern: launcher-*
           merge-multiple: true
           path: release/launcher
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: flatpak-repo
+          path: flatpak_repo
 
       - uses: actions/download-artifact@v8
         with:

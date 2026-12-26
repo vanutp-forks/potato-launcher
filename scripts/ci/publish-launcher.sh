@@ -15,6 +15,7 @@ fi
 
 shopt -s nullglob
 files=(release/launcher/*)
+files_flatpak_repo=(flatpak_repo/*)
 if [ ${#files[@]} -eq 0 ]; then
   echo "No launcher files in release/launcher" >&2
   exit 1
@@ -38,4 +39,4 @@ fi
   --name "$LAUNCHER_NAME" \
   --version "$VERSION" \
   "${extra[@]}" \
-  "${files[@]}"
+  "${files[@]}" "${files_flatpak_repo[@]}"

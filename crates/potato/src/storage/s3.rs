@@ -11,7 +11,7 @@ use object_store::{
 };
 use tokio::io::AsyncWriteExt;
 
-use super::{LOCK_KEY, Storage, locked_error};
+use super::{LOCK_KEY, Storage, dir_files, locked_error};
 
 /// `s3://bucket/prefix`, configured by the usual `AWS_*` variables.
 pub struct S3Storage {
@@ -96,6 +96,10 @@ impl Storage for S3Storage {
             .try_collect::<Vec<()>>()
             .await?;
         Ok(())
+    }
+
+    async fn put_dir(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        self.put_objects(&dir_files(key, path).await?).await
     }
 
     async fn list(&self, prefix: &str) -> anyhow::Result<Vec<String>> {

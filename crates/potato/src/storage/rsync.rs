@@ -116,6 +116,30 @@ impl RsyncStorage {
         Ok(output.stdout)
     }
 
+    async fn rsync(&self, source: &Path, target: &str, extra_args: &[&str]) -> anyhow::Result<()> {
+        self.checked(&format!("mkdir -p {}", quote(target)), None)
+            .await?;
+        let mut command = Command::new("rsync");
+        command
+            .arg("--archive")
+            .arg("--chmod=F644,D755")
+            .args(extra_args)
+            .arg("-e")
+            .arg(format!("ssh {}", shell_words::join(self.ssh_options())));
+        if supports_progress2().await {
+            command.arg("--info=progress2").arg("-s"); // s stands for sane behavior
+            // -s is technically supported from 3.0 but supports_progress2() check for 3.1 but whatever
+        }
+        command
+            .arg(format!("{}/", source.display()))
+            .arg(format!("{}:{target}/", self.host));
+        let status = command.status().await.context("can't run rsync")?;
+        if !status.success() {
+            bail!("rsync to {} failed", self.host);
+        }
+        Ok(())
+    }
+
     fn write_script(&self, key: &str, executable: bool) -> String {
         let path = self.remote(key);
         let dir = path.rsplit_once('/').map_or("/", |(dir, _)| dir);
@@ -206,28 +230,13 @@ impl Storage for RsyncStorage {
                     .or_else(|_| std::fs::copy(source, &link).map(drop))?;
             }
         }
-        self.checked(&format!("mkdir -p {}", quote(&self.root)), None)
-            .await?;
-        let mut command = Command::new("rsync");
-        command
-            .arg("--archive")
-            .arg("--ignore-existing")
-            .arg("--chmod=F644,D755");
-        command
-            .arg("-e")
-            .arg(format!("ssh {}", shell_words::join(self.ssh_options())));
-        if supports_progress2().await {
-            command.arg("--info=progress2").arg("-s"); // s stands for sane behavior
-            // -s is technically supported from 3.0 but supports_progress2() check for 3.1 but whatever
-        }
-        command
-            .arg(format!("{}/", staging.path().display()))
-            .arg(format!("{}:{}/", self.host, self.root));
-        let status = command.status().await.context("can't run rsync")?;
-        if !status.success() {
-            bail!("rsync to {} failed", self.host);
-        }
-        Ok(())
+        self.rsync(staging.path(), &self.root, &["--ignore-existing"])
+            .await
+    }
+
+    async fn put_dir(&self, key: &str, path: &Path) -> anyhow::Result<()> {
+        self.rsync(path, &self.remote(key), &["--delay-updates"])
+            .await
     }
 
     async fn list(&self, prefix: &str) -> anyhow::Result<Vec<String>> {
