@@ -1,6 +1,7 @@
 use std::{collections::HashSet, rc::Rc};
 
 use gpui_kit::assets::IconName;
+use gpui_kit::base::input::TextareaState;
 use gpui_kit::component::{
     ActiveTheme, Selectable as _, Sizable, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -85,7 +86,7 @@ pub struct InstancesPage {
     pub(super) elyby_client_id_input: Entity<InputState>,
     pub(super) elyby_client_secret_input: Entity<InputState>,
     pub(super) elyby_launcher_name_input: Entity<InputState>,
-    pub(super) jvm_opts_input: Entity<InputState>,
+    pub(super) jvm_opts_input: Entity<TextareaState>,
     pub(super) java_path_input: Entity<InputState>,
     pub(super) create_local_name_input: Entity<InputState>,
     pub(super) create_local_mc_version_select: Entity<SelectState<VersionList>>,
@@ -113,7 +114,11 @@ impl InstancesPage {
                 .masked(true)
         });
         let elyby_launcher_name_input = input(t::placeholders::launcher_name(), window, cx);
-        let jvm_opts_input = input(t::placeholders::jvm_opts(), window, cx);
+        let jvm_opts_input = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder(t::placeholders::jvm_opts())
+                .auto_grow(2, 8)
+        });
         let java_path_input = input(t::instances::java_path_auto_detect(), window, cx);
         let create_local_name_input = input(t::placeholders::instance_name(), window, cx);
         let create_local_mc_version_select = cx
@@ -141,7 +146,15 @@ impl InstancesPage {
             )
         };
         let enter_subscriptions = [
-            on_enter(&jvm_opts_input, Self::save_jvm_opts, window, cx),
+            cx.subscribe_in(
+                &jvm_opts_input,
+                window,
+                move |page, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. }) {
+                        Self::save_jvm_opts(page, window, cx);
+                    }
+                },
+            ),
             on_enter(&java_path_input, Self::save_java_path, window, cx),
             on_enter(
                 &backend_url_input,

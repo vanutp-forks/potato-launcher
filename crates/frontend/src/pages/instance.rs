@@ -1,4 +1,5 @@
 use gpui_kit::assets::IconName;
+use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -409,7 +410,7 @@ impl InstancesPage {
             .child(
                 div()
                     .flex_1()
-                    .child(Input::new(&self.jvm_opts_input).small()),
+                    .child(Textarea::new(&self.jvm_opts_input).small()),
             )
             .child(
                 Button::new("save-jvm-opts")
