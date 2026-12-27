@@ -204,7 +204,10 @@ impl Config {
     }
 
     pub fn is_managed_file(&self, path: &str) -> bool {
-        if crate::index::index_dir_of(path).is_some() || crate::git::is_committed_binary(path) {
+        if crate::index::index_dir_of(path).is_some()
+            || crate::index::is_misplaced_index(path)
+            || crate::git::is_committed_binary(path)
+        {
             return false;
         }
         self.managed_roots().iter().any(|root| under(path, root)) && !self.is_deleted(path)
