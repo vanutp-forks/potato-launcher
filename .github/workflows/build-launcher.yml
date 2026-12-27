@@ -95,6 +95,9 @@ jobs:
     container:
       image: ghcr.io/andyholmes/flatter/rust:25.08
       options: --privileged
+      # flatpak can't update preinstalled runtimes otherwise
+      volumes:
+        - /var/lib/flatpak
     env:
       FLATPAK_KEYWORDS: ${{ vars.FLATPAK_KEYWORDS }}
 
@@ -134,6 +137,13 @@ jobs:
             gpg --export "$GPG_FINGERPRINT" > flatpak-key.gpg
           fi
           ./scripts/ci/flatpak-manifest.sh
+
+      - name: Update Flatpak SDKs
+        run: |
+          flatpak update -y --noninteractive \
+            org.freedesktop.Platform/x86_64/25.08 \
+            org.freedesktop.Sdk/x86_64/25.08 \
+            org.freedesktop.Sdk.Extension.rust-stable/x86_64/25.08
 
       - name: Build Flatpak package
         id: flatter
