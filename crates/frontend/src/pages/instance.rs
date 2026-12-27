@@ -1,4 +1,6 @@
+use gpui_kit::Entity;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::input::InputState;
 use gpui_kit::component::input::Textarea;
 use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _,
@@ -444,7 +446,8 @@ impl InstancesPage {
                                 .child(div().text_sm().child(t::instances::jvm_opts()))
                                 .child(jvm_opts),
                         )
-                        .children(native_glfw_row(instance, sender.clone(), cx)),
+                        .children(wrapper_command_row(cx, &self.wrapper_command_input))
+                        .children(native_glfw_row(cx, instance, sender.clone())),
                 ),
             )
     }
@@ -767,9 +770,9 @@ fn java_version(instance: &InstanceView) -> u64 {
 
 #[cfg(target_os = "linux")]
 fn native_glfw_row(
+    cx: &App,
     instance: &InstanceView,
     sender: launcher_bridge::BackendSender,
-    cx: &App,
 ) -> Vec<gpui_kit::Div> {
     let handle = instance.handle.clone();
     let enabled = instance
@@ -795,9 +798,27 @@ fn native_glfw_row(
 
 #[cfg(not(target_os = "linux"))]
 fn native_glfw_row(
+    _cx: &App,
     _instance: &InstanceView,
     _sender: launcher_bridge::BackendSender,
-    _cx: &App,
 ) -> Vec<gpui_kit::Div> {
+    Vec::new()
+}
+
+#[cfg(unix)]
+fn wrapper_command_row(cx: &App, wrapper_input: &Entity<InputState>) -> Vec<gpui_kit::Div> {
+    vec![
+        row_divider(cx),
+        v_flex()
+            .px_4()
+            .py_3()
+            .gap_2()
+            .child(div().text_sm().child(t::instances::wrapper_command()))
+            .child(Input::new(wrapper_input).small()),
+    ]
+}
+
+#[cfg(not(unix))]
+fn wrapper_command_row(_cx: &App, _wrapper_input: &Entity<InputState>) -> Vec<gpui_kit::Div> {
     Vec::new()
 }

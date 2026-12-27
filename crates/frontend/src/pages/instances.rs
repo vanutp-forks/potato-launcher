@@ -88,6 +88,7 @@ pub struct InstancesPage {
     pub(super) elyby_launcher_name_input: Entity<InputState>,
     pub(super) jvm_opts_input: Entity<TextareaState>,
     pub(super) java_path_input: Entity<InputState>,
+    pub(super) wrapper_command_input: Entity<InputState>,
     pub(super) create_local_name_input: Entity<InputState>,
     pub(super) create_local_mc_version_select: Entity<SelectState<VersionList>>,
     pub(super) create_local_loader_version_select: Entity<SelectState<VersionList>>,
@@ -120,6 +121,7 @@ impl InstancesPage {
                 .auto_grow(2, 8)
         });
         let java_path_input = input(t::instances::java_path_auto_detect(), window, cx);
+        let wrapper_command_input = cx.new(|cx| InputState::new(window, cx));
         let create_local_name_input = input(t::placeholders::instance_name(), window, cx);
         let create_local_mc_version_select = cx
             .new(|cx| SelectState::new(VersionList::default(), None, window, cx).searchable(true));
@@ -145,6 +147,20 @@ impl InstancesPage {
                 },
             )
         };
+        let on_enter_or_blur = |input: &Entity<InputState>,
+                                action: fn(&mut Self, &mut Window, &mut Context<Self>),
+                                window: &mut Window,
+                                cx: &mut Context<Self>| {
+            cx.subscribe_in(
+                input,
+                window,
+                move |page, _, event: &InputEvent, window, cx| {
+                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                        action(page, window, cx);
+                    }
+                },
+            )
+        };
         let enter_subscriptions = [
             cx.subscribe_in(
                 &jvm_opts_input,
@@ -155,14 +171,12 @@ impl InstancesPage {
                     }
                 },
             ),
-            cx.subscribe_in(
-                &java_path_input,
+            on_enter_or_blur(&java_path_input, Self::save_java_path, window, cx),
+            on_enter_or_blur(
+                &wrapper_command_input,
+                |page, _, cx| page.save_wrapper_command(cx),
                 window,
-                move |page, _, event: &InputEvent, window, cx| {
-                    if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
-                        Self::save_java_path(page, window, cx);
-                    }
-                },
+                cx,
             ),
             on_enter(
                 &backend_url_input,
@@ -256,6 +270,7 @@ impl InstancesPage {
             elyby_launcher_name_input,
             jvm_opts_input,
             java_path_input,
+            wrapper_command_input,
             create_local_name_input,
             create_local_mc_version_select,
             create_local_loader_version_select,
@@ -357,6 +372,13 @@ impl InstancesPage {
             let jvm_opts = instance.jvm_opts.as_deref().unwrap_or_default().to_string();
             self.jvm_opts_input
                 .update(cx, |input, cx| input.set_value(jvm_opts, window, cx));
+            let wrapper_command = instance
+                .wrapper_command
+                .as_deref()
+                .unwrap_or_default()
+                .to_string();
+            self.wrapper_command_input
+                .update(cx, |input, cx| input.set_value(wrapper_command, window, cx));
         }
         let java_path = instance
             .java_path
@@ -394,6 +416,24 @@ impl InstancesPage {
             .send(MessageToBackend::SetInstanceJvmOpts {
                 instance,
                 opts: (!value.is_empty()).then_some(value),
+            });
+    }
+
+    fn save_wrapper_command(&self, cx: &mut Context<Self>) {
+        let Some(instance) = self.selected_instance().cloned() else {
+            return;
+        };
+        let value = self
+            .wrapper_command_input
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        self.data
+            .backend_sender
+            .send(MessageToBackend::SetInstanceWrapperCommand {
+                instance,
+                command: (!value.is_empty()).then_some(value),
             });
     }
 

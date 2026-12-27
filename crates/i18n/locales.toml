@@ -682,6 +682,10 @@ ru = "Не удалось сохранить настройки лаунчера
 en = "Failed to save memory override: ${error: String}"
 ru = "Не удалось сохранить переопределение памяти: ${error: String}"
 
+[notifications.failed_save_wrapper_command]
+en = "Failed to save the wrapper command: ${error: String}"
+ru = "Не удалось сохранить команду обёртки: ${error: String}"
+
 [notifications.failed_save_jvm_opts]
 en = "Failed to save JVM options: ${error: String}"
 ru = "Не удалось сохранить опции JVM: ${error: String}"
@@ -974,6 +978,10 @@ ru = "Обзор"
 [instances.tab_runtime]
 en = "Java & memory"
 ru = "Java и память"
+
+[instances.wrapper_command]
+en = "Wrapper command"
+ru = "Команда обёртки"
 
 [logs.empty]
 en = "No launch log yet"

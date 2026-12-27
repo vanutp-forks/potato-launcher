@@ -129,6 +129,8 @@ pub struct InstanceUserSettings {
     #[serde(default)]
     pub use_native_glfw: Option<bool>,
     #[serde(default)]
+    pub wrapper_command: Option<String>,
+    #[serde(default)]
     pub optional_mod_sets: HashMap<String, bool>,
 }
 

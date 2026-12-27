@@ -462,6 +462,7 @@ pub mod instances {
             "use_native_glfw_title" => Some(use_native_glfw_title()),
             "used_by_installed" => Some(used_by_installed()),
             "version" => Some(version()),
+            "wrapper_command" => Some(wrapper_command()),
             _ => None,
         }
     }
@@ -869,6 +870,12 @@ pub mod instances {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Версия",
             _ => "Version",
+        }
+    }
+    pub fn wrapper_command() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Команда обёртки",
+            _ => "Wrapper command",
         }
     }
 }
@@ -1430,6 +1437,12 @@ pub mod notifications {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => format!("Не удалось сохранить выбранный аккаунт: {error}"),
             _ => format!("Failed to save selected account: {error}"),
+        }
+    }
+    pub fn failed_save_wrapper_command(error: String) -> String {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("Не удалось сохранить команду обёртки: {error}"),
+            _ => format!("Failed to save the wrapper command: {error}"),
         }
     }
     pub fn install_already_running() -> &'static str {

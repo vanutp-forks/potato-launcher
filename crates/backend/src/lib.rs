@@ -539,6 +539,7 @@ impl BackendState {
                             .as_ref()
                             .map(|p| Arc::<str>::from(p.clone())),
                         use_native_glfw: settings.use_native_glfw,
+                        wrapper_command: settings.wrapper_command.as_deref().map(Arc::from),
                         optional_mod_sets: settings.optional_mod_sets.clone(),
                     },
                 )
@@ -1630,6 +1631,27 @@ impl BackendState {
         self.emit_snapshot(tx);
     }
 
+    async fn set_instance_wrapper_command(
+        &mut self,
+        instance: InstanceHandle,
+        command: Option<String>,
+        tx: &FrontendSender,
+    ) {
+        if let Err(err) = self
+            .update_instance_settings(&instance, |settings| settings.wrapper_command = command)
+            .await
+        {
+            log::error!("Failed to save wrapper command for instance {instance}: {err:#}");
+            tx.send(MessageToFrontend::Notification {
+                level: NotificationLevel::Error,
+                message: Arc::from(launcher_i18n::notifications::failed_save_wrapper_command(
+                    err.to_string(),
+                )),
+            });
+        }
+        self.emit_snapshot(tx);
+    }
+
     fn is_local_install_in_progress(&self, instance: &InstanceHandle) -> bool {
         self.creating_local.contains_key(instance)
     }
@@ -1974,6 +1996,7 @@ impl BackendState {
         let jvm_opts = settings.jvm_opts.clone();
         let jvm_gc_opts = settings.jvm_gc_opts;
         let use_native_glfw = settings.use_native_glfw;
+        let wrapper_command = settings.wrapper_command;
         let launcher_dir = self.launcher_dir.clone();
         let client = self.client.clone();
         let local_instances = self.instance_storage.all().to_vec();
@@ -2092,6 +2115,7 @@ impl BackendState {
                 jvm_gc_opts,
                 java,
                 use_native_glfw,
+                wrapper_command,
                 launcher_dir,
                 local_instances,
             })
@@ -2106,8 +2130,7 @@ impl BackendState {
                     let exit = tokio::select! {
                         status = child.wait() => exit_outcome(status),
                         _ = &mut kill_rx => {
-                            let _ = child.kill().await;
-                            let _ = child.wait().await;
+                            launch::kill_instance(&mut child).await;
                             launcher_bridge::ExitOutcome::Terminated
                         }
                     };
@@ -2526,6 +2549,11 @@ pub async fn run(
                     MessageToBackend::SetInstanceUseNativeGlfw { instance, enabled } => {
                         state
                             .set_instance_use_native_glfw(instance, enabled, &frontend)
+                            .await;
+                    }
+                    MessageToBackend::SetInstanceWrapperCommand { instance, command } => {
+                        state
+                            .set_instance_wrapper_command(instance, command, &frontend)
                             .await;
                     }
                     MessageToBackend::SetOptionalModSetEnabled {

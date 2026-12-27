@@ -63,12 +63,24 @@ pub(crate) struct LaunchRequest {
     pub(crate) jvm_gc_opts: JvmGcOpts,
     pub(crate) java: java::JavaInstallation,
     pub(crate) use_native_glfw: Option<bool>,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    pub(crate) wrapper_command: Option<String>,
     pub(crate) launcher_dir: PathBuf,
     pub(crate) local_instances: Vec<LocalInstance>,
 }
 
 pub(crate) struct LaunchStart {
     pub(crate) child: Child,
+}
+
+pub(crate) async fn kill_instance(child: &mut Child) {
+    #[cfg(unix)]
+    use rustix::process::{Pid, Signal, kill_process_group};
+    #[cfg(unix)]
+    if let Some(pid) = child.id().and_then(|id: u32| Pid::from_raw(id as i32)) {
+        let _ = kill_process_group(pid, Signal::KILL);
+    }
+    let _ = child.kill().await;
 }
 
 pub(crate) struct AuthenticatedAccount {
@@ -159,6 +171,9 @@ pub(crate) enum LaunchError {
     Auth(#[from] launcher_auth::flow::PerformAuthError),
     #[error("file I/O failed while launching: {0}")]
     Io(#[from] std::io::Error),
+    #[cfg(unix)]
+    #[error("invalid wrapper command: {0}")]
+    InvalidWrapper(#[from] shell_words::ParseError),
     #[error("failed to prepare Java for launch: {0}")]
     JavaPrepare(#[from] anyhow::Error),
 }
@@ -225,6 +240,19 @@ pub(crate) async fn launch_instance(request: LaunchRequest) -> Result<LaunchStar
     log::debug!("Main class: {}", args.main_class);
     log::debug!("Game arguments: {:?}", args.game);
 
+    #[cfg(unix)]
+    let wrapper_args = shell_words::split(request.wrapper_command.as_deref().unwrap_or_default())?;
+    #[cfg(unix)]
+    let mut command = match wrapper_args.split_first() {
+        Some((program, args)) => {
+            let mut command = Command::new(program);
+            command.args(args).arg(java.path);
+            command.process_group(0);
+            command
+        }
+        None => Command::new(java.path),
+    };
+    #[cfg(not(unix))]
     let mut command = Command::new(java.path);
     command
         .args(args.java)

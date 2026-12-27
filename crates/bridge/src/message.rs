@@ -76,6 +76,10 @@ pub enum MessageToBackend {
         instance: InstanceHandle,
         enabled: bool,
     },
+    SetInstanceWrapperCommand {
+        instance: InstanceHandle,
+        command: Option<String>,
+    },
     SetOptionalModSetEnabled {
         instance: InstanceHandle,
         set_id: String,
@@ -194,6 +198,7 @@ pub struct InstanceView {
     pub loader: Option<Arc<str>>,
     /// `None` uses the launcher build default.
     pub use_native_glfw: Option<bool>,
+    pub wrapper_command: Option<Arc<str>>,
     pub optional_mod_sets: Arc<[OptionalModSetView]>,
     /// `Some` while install/update is in progress and launch-after is offered.
     pub launch_after_install: Option<bool>,

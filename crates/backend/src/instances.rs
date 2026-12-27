@@ -77,6 +77,7 @@ pub struct InstanceUserSettingsView {
     pub jvm_gc_opts: JvmGcOpts,
     pub java_path: Option<Arc<str>>,
     pub use_native_glfw: Option<bool>,
+    pub wrapper_command: Option<Arc<str>>,
     pub optional_mod_sets: std::collections::HashMap<String, bool>,
 }
 
@@ -281,6 +282,7 @@ pub fn build_instance_views(input: &InstanceViewBuildInput<'_>) -> Vec<InstanceV
             minecraft_version: minecraft_version.as_deref().map(Arc::from),
             loader: loader.as_deref().map(Arc::from),
             use_native_glfw: settings.use_native_glfw,
+            wrapper_command: settings.wrapper_command,
             optional_mod_sets: build_optional_mod_set_views(
                 &optional_sets,
                 &settings.optional_mod_sets,
@@ -332,6 +334,7 @@ pub fn build_instance_views(input: &InstanceViewBuildInput<'_>) -> Vec<InstanceV
             minecraft_version: None,
             loader: None,
             use_native_glfw: None,
+            wrapper_command: None,
             optional_mod_sets: Arc::from([]),
             launch_after_install: launch_after,
         });
@@ -404,6 +407,7 @@ pub fn build_instance_views(input: &InstanceViewBuildInput<'_>) -> Vec<InstanceV
                 minecraft_version: entry.minecraft_version.as_deref().map(Arc::from),
                 loader: entry.loader.as_deref().map(Arc::from),
                 use_native_glfw: settings.use_native_glfw,
+                wrapper_command: settings.wrapper_command,
                 optional_mod_sets: build_optional_mod_set_views(
                     entry.optional_sets.as_deref().unwrap_or_default(),
                     &settings.optional_mod_sets,
