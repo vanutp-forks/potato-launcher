@@ -33,6 +33,9 @@ fi
 if [ -n "${GITHUB_REPOSITORY:-}" ]; then
   extra+=(--source "${GITHUB_SERVER_URL:-https://github.com}/$GITHUB_REPOSITORY")
 fi
+if [ "${DISABLE_INDEX:-}" == "true" ]; then
+  extra+=(--disable-index)
+fi
 
 "$POTATO" publish-launcher \
   --target "$LAUNCHER_PUBLISH_TARGET" \

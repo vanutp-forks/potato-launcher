@@ -118,6 +118,9 @@ enum Command {
         /// Repository URL for the downloads page.
         #[arg(long)]
         source: Option<String>,
+        /// Skip generating index.html
+        #[arg(long, action)]
+        disable_index: bool,
         files: Vec<PathBuf>,
     },
     /// Manage the download and build cache.
@@ -224,6 +227,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
         version,
         icon,
         source,
+        disable_index,
         files,
     } = &cli.command
     {
@@ -233,6 +237,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             files,
             icon: icon.as_deref(),
             source: source.as_deref(),
+            disable_index: *disable_index,
         };
         return launcher::publish_launcher(target, release).await;
     }

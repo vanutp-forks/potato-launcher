@@ -72,6 +72,7 @@ To publish to your host, set these variables:
 
 - **LAUNCHER_PUBLISH_TARGET**: The site root (not `data/`), for example `rsync://user@host/srv/potato/site` or `s3://bucket/prefix`. See [publish targets](/setting-up/hosting#publish-targets).
 - **LAUNCHER_PUBLISH_KNOWN_HOSTS**: The host's SSH key lines for `known_hosts`, for `rsync://` targets.
+- **DISABLE_INDEX**: Don't generate `index.html` with the launcher build list.
 - **AWS_REGION**, **AWS_ENDPOINT**: For `s3://` targets.
 
 And these secrets:

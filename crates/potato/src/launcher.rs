@@ -199,6 +199,7 @@ pub struct LauncherRelease<'a> {
     pub files: &'a [PathBuf],
     pub icon: Option<&'a Path>,
     pub source: Option<&'a str>,
+    pub disable_index: bool,
 }
 
 pub async fn publish_launcher(target: &str, release: LauncherRelease<'_>) -> anyhow::Result<()> {
@@ -208,6 +209,7 @@ pub async fn publish_launcher(target: &str, release: LauncherRelease<'_>) -> any
         files,
         icon,
         source,
+        disable_index,
     } = release;
     let storage = storage::open(target)?;
     if let Some(icon) = icon {
@@ -277,19 +279,21 @@ pub async fn publish_launcher(target: &str, release: LauncherRelease<'_>) -> any
         }
     }
     present.sort();
-    storage
-        .put(
-            "index.html",
-            render_index(&Page {
-                name,
-                files: &present,
-                versions: &versions,
-                icon: stored_icon.as_deref(),
-                source,
-            })
-            .into_bytes(),
-        )
-        .await?;
+    if !disable_index {
+        storage
+            .put(
+                "index.html",
+                render_index(&Page {
+                    name,
+                    files: &present,
+                    versions: &versions,
+                    icon: stored_icon.as_deref(),
+                    source,
+                })
+                .into_bytes(),
+            )
+            .await?;
+    }
     println!("published {name} {version}");
     Ok(())
 }
@@ -364,6 +368,7 @@ mod tests {
             files: &files,
             icon: None,
             source: Some("https://github.com/example/launcher"),
+            disable_index: false,
         };
         publish_launcher(target.as_str(), release).await.unwrap();
         let root = site.path();

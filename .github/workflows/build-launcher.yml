@@ -231,6 +231,7 @@ jobs:
           AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           AWS_ENDPOINT: ${{ vars.AWS_ENDPOINT }}
+          DISABLE_INDEX: ${{ vars.DISABLE_INDEX }}
         run: |
           export POTATO=release/potato/potato-linux-x86_64
           chmod +x "$POTATO"
