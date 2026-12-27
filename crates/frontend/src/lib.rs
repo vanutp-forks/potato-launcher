@@ -16,8 +16,8 @@ use entity::{
     notification::NotificationEntries, settings::LauncherSettingsEntries, update::UpdateEntries,
 };
 use gpui_kit::{
-    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, px,
-    rgb, size,
+    App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions,
+    font, px, rgb, size,
 };
 use launcher_bridge::{BackendSender, FrontendReceiver};
 use launcher_build_config::{launcher_app_id, launcher_name};
@@ -52,7 +52,16 @@ pub fn start(
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+            // The theme skips system fonts without a separate bold face, such as variable Noto Sans.
+            let text_system = cx.text_system();
+            let system_font = text_system
+                .get_font_for_id(text_system.resolve_font(&font(".SystemUIFont")))
+                .map(|font| font.family);
             gpui_kit::component::Theme::update(cx, |theme| {
+                if let Some(family) = system_font {
+                    theme.font_family = family;
+                }
+                theme.radius = px(8.0);
                 theme.overlay = gpui_kit::black().opacity(0.55);
                 theme.popover = theme.tab_bar;
                 theme.notification.placement = gpui_kit::Anchor::BottomRight;
@@ -105,7 +114,7 @@ pub fn start(
             };
 
             let window_data = data.clone();
-            gpui_kit::open_window(
+            let window = gpui_kit::open_window(
                 WindowOptions {
                     app_id: Some(launcher_app_id().into()),
                     titlebar: Some(TitlebarOptions {
@@ -119,16 +128,12 @@ pub fn start(
                 },
                 cx,
                 move |window, cx| cx.new(|cx| LauncherRoot::new(&window_data, window, cx)),
-            )
-            .expect("failed to open main window");
-            cx.activate(true);
+            );
 
             let mut processor = Processor::new(data);
-            while let Some(message) = receiver.try_recv() {
-                processor.process(message, cx);
-            }
-
             cx.spawn(async move |cx| {
+                window.await.expect("failed to open main window");
+                cx.update(|cx| cx.activate(true));
                 while let Some(message) = receiver.recv().await {
                     cx.update(|cx| processor.process(message, cx));
                 }
