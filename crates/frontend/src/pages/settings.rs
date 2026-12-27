@@ -3,7 +3,7 @@ use gpui_kit::component::{
     ActiveTheme, Disableable as _, Sizable, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariant, ButtonVariants as _},
     h_flex,
-    input::Input,
+    input::{Enter, Input},
     scroll::ScrollableElement,
     switch::Switch,
     v_flex,
@@ -348,21 +348,64 @@ impl InstancesPage {
         let client_secret = self.elyby_client_secret_input.clone();
         let launcher = self.elyby_launcher_name_input.clone();
         window.open_dialog(cx, move |dialog, _, _| {
-            let telegram_sender = sender.clone();
-            let elyby_sender = sender.clone();
             let telegram = telegram.clone();
             let client_id = client_id.clone();
             let client_secret = client_secret.clone();
             let launcher = launcher.clone();
+            let add_telegram = {
+                let sender = sender.clone();
+                let telegram = telegram.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    let auth_base_url = telegram.read(cx).value().trim().to_string();
+                    if auth_base_url.is_empty() {
+                        return;
+                    }
+                    sender.send(MessageToBackend::StartAddAccount(
+                        AuthProviderConfig::Telegram(TGAuthProvider { auth_base_url }),
+                    ));
+                    window.close_dialog(cx);
+                }
+            };
+            let add_elyby = {
+                let sender = sender.clone();
+                let client_id = client_id.clone();
+                let client_secret = client_secret.clone();
+                let launcher = launcher.clone();
+                move |window: &mut Window, cx: &mut App| {
+                    let id = client_id.read(cx).value().trim().to_string();
+                    let secret = client_secret.read(cx).value().trim().to_string();
+                    let name = launcher.read(cx).value().trim().to_string();
+                    if id.is_empty() || secret.is_empty() {
+                        return;
+                    }
+                    sender.send(MessageToBackend::StartAddAccount(
+                        AuthProviderConfig::ElyBy(ElyByAuthProvider::new(
+                            id,
+                            secret,
+                            if name.is_empty() {
+                                t::auth::default_launcher_name().to_string()
+                            } else {
+                                name
+                            },
+                        )),
+                    ));
+                    window.close_dialog(cx);
+                }
+            };
             dialog
                 .w(px(440.0))
                 .title(t::accounts::advanced_section())
+                .on_ok(|_, _, _| false)
                 .child(
                     v_flex()
                         .gap_4()
                         .child(
                             v_flex()
                                 .gap_2()
+                                .on_action({
+                                    let add_telegram = add_telegram.clone();
+                                    move |_: &Enter, window, cx| add_telegram(window, cx)
+                                })
                                 .child(
                                     div()
                                         .text_sm()
@@ -375,29 +418,16 @@ impl InstancesPage {
                                         .small()
                                         .outline()
                                         .label(t::accounts::add_telegram())
-                                        .on_click({
-                                            let telegram = telegram.clone();
-                                            move |_, window, cx| {
-                                                let auth_base_url =
-                                                    telegram.read(cx).value().trim().to_string();
-                                                if auth_base_url.is_empty() {
-                                                    return;
-                                                }
-                                                telegram_sender.send(
-                                                    MessageToBackend::StartAddAccount(
-                                                        AuthProviderConfig::Telegram(
-                                                            TGAuthProvider { auth_base_url },
-                                                        ),
-                                                    ),
-                                                );
-                                                window.close_dialog(cx);
-                                            }
-                                        }),
+                                        .on_click(move |_, window, cx| add_telegram(window, cx)),
                                 ),
                         )
                         .child(
                             v_flex()
                                 .gap_2()
+                                .on_action({
+                                    let add_elyby = add_elyby.clone();
+                                    move |_: &Enter, window, cx| add_elyby(window, cx)
+                                })
                                 .child(div().text_sm().font_semibold().child(t::providers::elyby()))
                                 .child(labeled(
                                     t::placeholders::client_id(),
@@ -416,27 +446,7 @@ impl InstancesPage {
                                         .small()
                                         .outline()
                                         .label(t::accounts::add_elyby())
-                                        .on_click(move |_, window, cx| {
-                                            let id = client_id.read(cx).value().trim().to_string();
-                                            let secret =
-                                                client_secret.read(cx).value().trim().to_string();
-                                            let name = launcher.read(cx).value().trim().to_string();
-                                            if id.is_empty() || secret.is_empty() {
-                                                return;
-                                            }
-                                            elyby_sender.send(MessageToBackend::StartAddAccount(
-                                                AuthProviderConfig::ElyBy(ElyByAuthProvider::new(
-                                                    id,
-                                                    secret,
-                                                    if name.is_empty() {
-                                                        t::auth::default_launcher_name().to_string()
-                                                    } else {
-                                                        name
-                                                    },
-                                                )),
-                                            ));
-                                            window.close_dialog(cx);
-                                        }),
+                                        .on_click(move |_, window, cx| add_elyby(window, cx)),
                                 ),
                         ),
                 )
