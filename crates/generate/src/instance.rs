@@ -8,7 +8,9 @@ use instance::{
     manifest::VanillaVersionManifest,
     mod_sync::ModSyncSettings,
     overrides::with_overrides,
-    version_metadata::{Arguments, Library, LibraryDownloads, OsArch, Rule, VersionMetadata},
+    version_metadata::{
+        Arguments, JavaVersion, Library, LibraryDownloads, OsArch, Rule, VersionMetadata,
+    },
 };
 use launcher_auth::providers::AuthProviderConfig;
 use log::{debug, info, warn};
@@ -478,6 +480,7 @@ pub struct InstanceSpec {
 
     #[serde(default)]
     pub extra_libraries: Vec<ExtraLibrary>,
+    pub java_version: Option<u64>,
 }
 
 pub struct RemoteConfig {
@@ -649,7 +652,7 @@ impl InstanceGenerator {
             metadata.libraries = with_overrides(&metadata.libraries, &metadata.id);
         }
 
-        if !self.spec.extra_libraries.is_empty() {
+        if !self.spec.extra_libraries.is_empty() || self.spec.java_version.is_some() {
             metadata.push(VersionMetadata {
                 id: "potato-extra-metadata".to_string(),
                 arguments: Some(Arguments {
@@ -658,7 +661,10 @@ impl InstanceGenerator {
                 }),
                 asset_index: None,
                 downloads: None,
-                java_version: None,
+                java_version: self
+                    .spec
+                    .java_version
+                    .map(|x| JavaVersion { major_version: x }),
                 main_class: None,
                 inherits_from: None,
                 minecraft_arguments: None,
