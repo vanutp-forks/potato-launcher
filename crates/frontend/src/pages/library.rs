@@ -405,7 +405,7 @@ fn empty_block(message: String, cx: &App) -> gpui_kit::Div {
         .border_color(cx.theme().border)
         .flex()
         .justify_center()
-        .child(muted(message, cx))
+        .child(muted(message, cx).min_w_0().text_center())
 }
 
 fn account_line(instance: &InstanceView, cx: &App) -> gpui_kit::Div {
