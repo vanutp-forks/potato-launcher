@@ -62,6 +62,13 @@ pub fn index_dir_of(path: &str) -> Option<&'static str> {
     })
 }
 
+/// `x.pw.toml` outside `.index`
+pub fn is_misplaced_index(path: &str) -> bool {
+    path.split_once('/').is_some_and(|(dir, name)| {
+        INDEX_DIRS.contains(&dir) && !name.contains('/') && name.ends_with(INDEX_SUFFIX)
+    })
+}
+
 pub fn index_path(dir: &str, name: &str) -> String {
     format!("{dir}/.index/{name}{INDEX_SUFFIX}")
 }
