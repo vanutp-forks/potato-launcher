@@ -4,6 +4,7 @@ use std::{
 };
 
 use anyhow::{Context, bail};
+use generate::instance::ExtraLibrary;
 use instance::{
     instance_metadata::{ContentRule, ResourceSyncMode, RuleKind},
     localized::LocalizedString,
@@ -123,6 +124,8 @@ pub struct Config {
     pub paths: Vec<ContentRule>,
     #[serde(default)]
     pub servers: BTreeMap<String, ServerConfig>,
+    #[serde(default)]
+    pub extra_libraries: Vec<ExtraLibrary>,
 }
 
 impl Config {

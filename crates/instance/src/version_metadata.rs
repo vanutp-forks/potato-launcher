@@ -74,7 +74,7 @@ mod tests {
                 size: None,
                 natives: None,
             }],
-            main_class: "net.minecraft.client.main.Main".to_string(),
+            main_class: Some("net.minecraft.client.main.Main".to_string()),
             inherits_from: None,
             minecraft_arguments: None,
         };
@@ -346,8 +346,8 @@ pub enum VersionMetadataError {
 #[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Library {
     name: String,
-    pub(crate) downloads: Option<LibraryDownloads>,
-    pub(crate) rules: Option<Vec<Rule>>,
+    pub downloads: Option<LibraryDownloads>,
+    pub rules: Option<Vec<Rule>>,
 
     // This is probably supposed to be a base URL for the libraries
     // e.g. it is equal to https://maven.fabricmc.net/
@@ -639,7 +639,7 @@ pub struct VersionMetadata {
     pub id: String,
     pub java_version: Option<JavaVersion>,
     pub libraries: Vec<Library>,
-    pub main_class: String,
+    pub main_class: Option<String>,
     pub inherits_from: Option<String>,
 
     // legacy field used by old Minecraft versions

@@ -372,7 +372,7 @@ impl InstanceMetadata {
         if self.versions.len() < 2 {
             return None;
         }
-        let id = &self.versions.last()?.id;
+        let id = self.get_version_id().ok()?;
         let name = if id.starts_with("fabric-loader-") {
             "Fabric"
         } else if id.starts_with("neoforge-") {
@@ -725,7 +725,9 @@ impl InstanceMetadata {
     pub fn get_version_id(&self) -> Result<&str, InstanceMetadataError> {
         Ok(&self
             .versions
-            .last()
+            .iter()
+            .rev()
+            .find(|version| version.main_class.is_some())
             .ok_or(InstanceMetadataError::MissingVersionMetadata)?
             .id)
     }
@@ -769,12 +771,11 @@ impl InstanceMetadata {
     }
 
     pub fn get_main_class(&self) -> Result<&str, InstanceMetadataError> {
-        Ok(self
-            .versions
-            .last()
-            .ok_or(InstanceMetadataError::MissingVersionMetadata)?
-            .main_class
-            .as_str())
+        self.versions
+            .iter()
+            .rev()
+            .find_map(|x| x.main_class.as_deref())
+            .ok_or(InstanceMetadataError::MissingVersionMetadata)
     }
 
     pub fn get_extra_forge_libs(&self) -> Vec<Library> {
@@ -837,7 +838,7 @@ mod tests {
                 id: "1.21.11".to_string(),
                 java_version: None,
                 libraries: Vec::new(),
-                main_class: "net.minecraft.client.main.Main".to_string(),
+                main_class: Some("net.minecraft.client.main.Main".to_string()),
                 inherits_from: None,
                 minecraft_arguments: None,
             },
@@ -848,7 +849,7 @@ mod tests {
                 id: "fabric-loader-0.19.2-1.21.11".to_string(),
                 java_version: None,
                 libraries: Vec::new(),
-                main_class: "net.fabricmc.loader.impl.launch.knot.KnotClient".to_string(),
+                main_class: Some("net.fabricmc.loader.impl.launch.knot.KnotClient".to_string()),
                 inherits_from: Some("1.21.11".to_string()),
                 minecraft_arguments: None,
             },

@@ -323,6 +323,7 @@ pub async fn build(ctx: &mut Ctx, commit: &str) -> anyhow::Result<BuildOutput> {
         resource_sync: config.client.resource_sync,
         auth_backend: config.auth_backend.clone(),
         default_xmx: config.default_xmx.clone(),
+        extra_libraries: config.extra_libraries.clone(),
     };
 
     let out = staging.join("out");

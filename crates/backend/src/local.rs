@@ -147,6 +147,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
             resource_sync: ResourceSyncMode::default(),
             auth_backend: None,
             default_xmx: None,
+            extra_libraries: vec![],
         },
         remote_config: None,
     }

@@ -8,7 +8,7 @@ use instance::{
     manifest::VanillaVersionManifest,
     mod_sync::ModSyncSettings,
     overrides::with_overrides,
-    version_metadata::{Library, OsArch, VersionMetadata},
+    version_metadata::{Arguments, Library, LibraryDownloads, OsArch, Rule, VersionMetadata},
 };
 use launcher_auth::providers::AuthProviderConfig;
 use log::{debug, info, warn};
@@ -446,6 +446,13 @@ fn vanilla() -> Loader {
 }
 
 #[derive(Deserialize, Clone)]
+pub struct ExtraLibrary {
+    name: String,
+    downloads: LibraryDownloads,
+    rules: Option<Vec<Rule>>,
+}
+
+#[derive(Deserialize, Clone)]
 pub struct InstanceSpec {
     pub id: String,
     pub display_name: Option<LocalizedString>,
@@ -468,6 +475,9 @@ pub struct InstanceSpec {
 
     pub auth_backend: Option<AuthProviderConfig>,
     pub default_xmx: Option<String>,
+
+    #[serde(default)]
+    pub extra_libraries: Vec<ExtraLibrary>,
 }
 
 pub struct RemoteConfig {
@@ -637,6 +647,33 @@ impl InstanceGenerator {
 
         for metadata in metadata.iter_mut() {
             metadata.libraries = with_overrides(&metadata.libraries, &metadata.id);
+        }
+
+        if !self.spec.extra_libraries.is_empty() {
+            metadata.push(VersionMetadata {
+                id: "potato-extra-metadata".to_string(),
+                arguments: Some(Arguments {
+                    game: vec![],
+                    jvm: vec![],
+                }),
+                asset_index: None,
+                downloads: None,
+                java_version: None,
+                main_class: None,
+                inherits_from: None,
+                minecraft_arguments: None,
+                libraries: self
+                    .spec
+                    .extra_libraries
+                    .iter()
+                    .map(|x| {
+                        let mut res = Library::empty(x.name.clone());
+                        res.rules = x.rules.clone();
+                        res.downloads = Some(x.downloads.clone());
+                        res
+                    })
+                    .collect(),
+            })
         }
 
         let mut content_rules = vec![];
