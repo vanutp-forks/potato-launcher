@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use gpui_kit::component::{
-    Sizable, Theme, WindowExt,
+    Sizable, Theme, TitleBar, WindowExt,
     button::{Button, ButtonVariants as _},
     clipboard::Clipboard,
     h_flex,
@@ -9,8 +9,8 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Window, deferred, div,
-    prelude::*, px,
+    AppContext, Context, Decorations, Entity, IntoElement, ParentElement, Render, Styled, Window,
+    deferred, div, prelude::*, px,
 };
 use launcher_bridge::NotificationLevel;
 use launcher_i18n as t;
@@ -203,7 +203,7 @@ impl LauncherRoot {
 }
 
 impl Render for LauncherRoot {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_updating = self.update.read(cx).is_blocking();
         let content: gpui_kit::AnyElement = if is_updating {
             v_flex()
@@ -217,10 +217,14 @@ impl Render for LauncherRoot {
                 .into_any_element()
         };
 
-        div()
+        v_flex()
             .relative()
             .size_full()
-            .child(content)
+            .when(
+                matches!(window.window_decorations(), Decorations::Client { .. }),
+                |this| this.child(TitleBar::new()),
+            )
+            .child(div().flex_1().min_h_0().w_full().child(content))
             .when(self.open_toasts.len() >= 2, |this| {
                 this.child(
                     // Above dialogs, like the toasts themselves.
