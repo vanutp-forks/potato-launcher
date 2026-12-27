@@ -207,14 +207,13 @@ async fn download(
 
 /// Starts a fresh launcher process with the same arguments and exits this one.
 pub async fn restart_launcher() -> anyhow::Result<()> {
-    let args: Vec<String> = env::args().collect();
     #[cfg(target_os = "linux")]
     if get_packaging_type() == Packaging::Flatpak {
         use std::{collections::HashMap, os::fd::OwnedFd};
 
         let proxy = Flatpak::new().await?;
         let mut argv = vec![env::current_exe()?.into_string().unwrap()];
-        argv.extend_from_slice(&args[1..]);
+        argv.extend(env::args().skip(1));
         proxy
             .spawn(
                 env::current_dir()?,
@@ -227,21 +226,28 @@ pub async fn restart_launcher() -> anyhow::Result<()> {
             .await?;
         std::process::exit(0);
     }
-    Command::new(env::current_exe()?).args(&args[1..]).spawn()?;
+    Command::new(&env::current_exe()?)
+        .args(env::args().skip(1))
+        .spawn()?;
     std::process::exit(0);
 }
 
 #[cfg(not(target_os = "macos"))]
-async fn replace_and_restart(new_binary: &[u8]) -> anyhow::Result<()> {
+fn replace_and_restart(new_binary: &[u8]) -> anyhow::Result<()> {
+    // on linux, current_exe() returns the deleted binary after the replacement
+    let current_exe = env::current_exe()?;
     let temp_exe = env::temp_dir().join("new_launcher_update");
     fs::write(&temp_exe, new_binary)?;
     self_replace::self_replace(&temp_exe)?;
     fs::remove_file(&temp_exe).ok();
-    restart_launcher().await
+    Command::new(&current_exe)
+        .args(env::args().skip(1))
+        .spawn()?;
+    std::process::exit(0);
 }
 
 #[cfg(target_os = "macos")]
-async fn replace_and_restart(new_archive: &[u8]) -> anyhow::Result<()> {
+fn replace_and_restart(new_archive: &[u8]) -> anyhow::Result<()> {
     use flate2::read::GzDecoder;
     use tar::Archive;
 
@@ -285,7 +291,10 @@ async fn replace_and_restart(new_archive: &[u8]) -> anyhow::Result<()> {
     fs::rename(temp_dir.join("update.app"), bundle_dir)?;
     fs::remove_dir_all(&backup_dir).ok();
 
-    restart_launcher().await
+    Command::new(&current_exe)
+        .args(env::args().skip(1))
+        .spawn()?;
+    std::process::exit(0);
 }
 
 /// Starts the update check. Self-updating installs block on the update screen
@@ -346,7 +355,7 @@ async fn do_update_direct(client: Client, frontend: FrontendSender, release: Rel
         Ok(bytes) => {
             frontend.send(MessageToFrontend::UpdateStatus(UpdateStatusView::Replacing));
             tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            if let Err(e) = replace_and_restart(&bytes).await {
+            if let Err(e) = replace_and_restart(&bytes) {
                 log::error!("Failed to apply update: {e:#}");
                 let status = if is_read_only_error(&e) {
                     UpdateStatusView::ReadOnly
