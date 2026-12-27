@@ -148,6 +148,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
             auth_backend: None,
             default_xmx: None,
             extra_libraries: vec![],
+            java_version: None,
         },
         remote_config: None,
     }

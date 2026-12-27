@@ -396,8 +396,9 @@ impl InstanceMetadata {
 
     pub fn get_java_version(&self) -> String {
         self.versions
-            .first()
-            .and_then(|metadata| metadata.java_version.as_ref())
+            .iter()
+            .rev()
+            .find_map(|x| x.java_version.as_ref())
             .map(|x| x.major_version.to_string())
             .unwrap_or_else(|| "8".to_string())
     }
