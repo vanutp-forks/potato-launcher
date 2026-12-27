@@ -52,12 +52,16 @@ fn render_update_content(
             .items_center()
             .child(status_label(t::update::checking())),
 
-        UpdateStatusView::Downloading { current, total } => v_flex()
+        UpdateStatusView::Downloading {
+            current,
+            total,
+            percentage_only,
+        } => v_flex()
             .gap_3()
             .items_center()
             .w(px(340.0))
             .child(status_label(t::update::downloading()))
-            .child(progress_bar(*current, *total, cx)),
+            .child(progress_bar(*current, *total, *percentage_only, cx)),
 
         UpdateStatusView::Replacing => v_flex()
             .gap_3()
@@ -93,7 +97,12 @@ fn status_label(text: impl Into<gpui_kit::SharedString>) -> gpui_kit::Div {
         .child(text.into())
 }
 
-fn progress_bar(current: u64, total: u64, cx: &mut Context<UpdatePage>) -> gpui_kit::Div {
+fn progress_bar(
+    current: u64,
+    total: u64,
+    percentage_only: bool,
+    cx: &mut Context<UpdatePage>,
+) -> gpui_kit::Div {
     let fraction = if total > 0 {
         (current as f32 / total as f32).clamp(0.0, 1.0)
     } else {
@@ -101,7 +110,11 @@ fn progress_bar(current: u64, total: u64, cx: &mut Context<UpdatePage>) -> gpui_
     };
     let mb_current = current as f32 / (1024.0 * 1024.0);
     let mb_total = total as f32 / (1024.0 * 1024.0);
-    let label = format!("{:.1} / {:.1} MB", mb_current, mb_total);
+    let label = if percentage_only {
+        format!("{:.0}%", fraction * 100.0)
+    } else {
+        format!("{mb_current:.1} / {mb_total:.1} MB")
+    };
 
     v_flex()
         .gap_1()

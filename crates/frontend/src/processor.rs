@@ -51,6 +51,23 @@ impl Processor {
                     entries.push(level, message.to_string(), cx);
                 });
             }
+            MessageToFrontend::NotificationWithCommand {
+                level,
+                message,
+                command_suggestion,
+            } => {
+                self.data.notifications.update(cx, |entries, cx| {
+                    entries.push_entry(
+                        NotificationEntry {
+                            level,
+                            message: message.to_string(),
+                            instance: None,
+                            command_suggestion: Some(command_suggestion.to_string()),
+                        },
+                        cx,
+                    );
+                });
+            }
             MessageToFrontend::InstallFailed { instance, message } => {
                 log::error!("{message}");
                 self.data.notifications.update(cx, |entries, cx| {
@@ -59,6 +76,7 @@ impl Processor {
                             level: NotificationLevel::Error,
                             message: message.to_string(),
                             instance: Some(instance),
+                            command_suggestion: None,
                         },
                         cx,
                     );

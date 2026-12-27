@@ -1106,7 +1106,7 @@ impl BackendState {
             self.launcher_dir.display()
         );
         let result = match delete_launcher_data(&self.launcher_dir).await {
-            Ok(()) => update::restart_launcher(),
+            Ok(()) => update::restart_launcher().await,
             Err(err) => Err(err),
         };
         if let Err(err) = result {

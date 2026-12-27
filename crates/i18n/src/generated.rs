@@ -2022,22 +2022,17 @@ pub mod settings {
 pub mod update {
     pub fn get(key: &str) -> Option<&'static str> {
         match key {
-            "available_flatpak" => Some(available_flatpak()),
             "available_nix" => Some(available_nix()),
             "checking" => Some(checking()),
             "downloading" => Some(downloading()),
             "error_offline" => Some(error_offline()),
             "error_read_only" => Some(error_read_only()),
+            "flatpak_update_cant_update" => Some(flatpak_update_cant_update()),
+            "flatpak_update_rejected_auto" => Some(flatpak_update_rejected_auto()),
             "proceed_to_launcher" => Some(proceed_to_launcher()),
             "replacing" => Some(replacing()),
             "up_to_date" => Some(up_to_date()),
             _ => None,
-        }
-    }
-    pub fn available_flatpak() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Доступна новая версия лаунчера. Обновите её командой \"flatpak update\".",
-            _ => "A new launcher version is available. Update it with \"flatpak update\".",
         }
     }
     pub fn available_nix() -> &'static str {
@@ -2074,6 +2069,22 @@ pub mod update {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Невозможно обновить: файловая система только для чтения.",
             _ => "Cannot update: the launcher is on a read-only filesystem.",
+        }
+    }
+    pub fn flatpak_update_cant_update() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => {
+                "Доступна новая версия лаунчера. Используйте команду ниже, чтобы включить автоматические обновления и обновить лаунчер."
+            }
+            _ => {
+                "A new launcher version is available. Use the command below to enable automatic updates and update now."
+            }
+        }
+    }
+    pub fn flatpak_update_rejected_auto() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Доступна новая версия лаунчера. Обновите её через Flatpak.",
+            _ => "A new launcher version is available. Update it via Flatpak.",
         }
     }
     pub fn proceed_to_launcher() -> &'static str {

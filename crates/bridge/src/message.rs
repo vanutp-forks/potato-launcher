@@ -10,11 +10,18 @@ use url::Url;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateStatusView {
     Checking,
-    Downloading { current: u64, total: u64 },
+    Downloading {
+        current: u64,
+        total: u64,
+        percentage_only: bool,
+    },
     NotApplicable,
     UpToDate,
     Replacing,
-    Error { message: Arc<str>, offline: bool },
+    Error {
+        message: Arc<str>,
+        offline: bool,
+    },
     ReadOnly,
 }
 
@@ -125,6 +132,11 @@ pub enum MessageToFrontend {
     Notification {
         level: NotificationLevel,
         message: Arc<str>,
+    },
+    NotificationWithCommand {
+        level: NotificationLevel,
+        message: Arc<str>,
+        command_suggestion: Arc<str>,
     },
     InstallFailed {
         instance: InstanceHandle,

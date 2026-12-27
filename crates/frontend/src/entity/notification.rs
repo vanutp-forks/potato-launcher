@@ -7,6 +7,7 @@ pub struct NotificationEntry {
     pub level: NotificationLevel,
     pub message: String,
     pub instance: Option<InstanceHandle>,
+    pub command_suggestion: Option<String>,
 }
 
 /// Notifications waiting for the window to show them.
@@ -32,6 +33,7 @@ impl NotificationEntries {
                 level,
                 message: message.into(),
                 instance: None,
+                command_suggestion: None,
             },
             cx,
         );

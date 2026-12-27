@@ -151,6 +151,21 @@ impl LauncherRoot {
             .with_type(type_)
             .message(short_notification_text(&entry.message))
             .when_some(title, |this, title| this.title(title))
+            .when_some(entry.command_suggestion, |this, command| {
+                this.autohide(false).content(move |_, _, _| {
+                    v_flex()
+                        .pt_2()
+                        .gap_2()
+                        .items_start()
+                        .child(div().w_full().text_sm().child(command.clone()))
+                        .child(
+                            Clipboard::new("copy-command")
+                                .label(t::common::copy())
+                                .value(command.clone()),
+                        )
+                        .into_any_element()
+                })
+            })
             .when(error, |this| {
                 let instance = entry.instance.clone();
                 this.autohide(false).content(move |_, _, _| {

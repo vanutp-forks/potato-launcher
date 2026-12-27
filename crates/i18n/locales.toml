@@ -867,9 +867,13 @@ ru = "Ошибка обновления: ${message: String}"
 en = "Proceed to launcher"
 ru = "Перейти к лаунчеру"
 
-[update.available_flatpak]
-en = 'A new launcher version is available. Update it with "flatpak update".'
-ru = 'Доступна новая версия лаунчера. Обновите её командой "flatpak update".'
+[update.flatpak_update_rejected_auto]
+en = "A new launcher version is available. Update it via Flatpak."
+ru = "Доступна новая версия лаунчера. Обновите её через Flatpak."
+
+[update.flatpak_update_cant_update]
+en = "A new launcher version is available. Use the command below to enable automatic updates and update now."
+ru = "Доступна новая версия лаунчера. Используйте команду ниже, чтобы включить автоматические обновления и обновить лаунчер."
 
 [update.available_nix]
 en = "A new launcher version is available. Update it through Nix."
