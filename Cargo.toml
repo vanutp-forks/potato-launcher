@@ -54,7 +54,7 @@ relative-path = { version = "2.0.3", features = ["serde"] }
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
 toml = "1.2.2"
 toml_edit = "0.25.20"
-gpui-kit = "0.11.0"
+gpui-kit = "1.1.0"
 either = { version = "1.19.0", features = ["serde"] }
 unidecode = "0.3.0"
 async_zip = { version = "0.0.19", features = ["tokio", "deflate"] }
@@ -64,8 +64,7 @@ inherits = "release"
 lto = "thin"
 strip = true
 
-# gpui-base 0.11.0 sizes the editor scroll area from unfolded rows
-# TODO remove once upstream fixes it
+# adds an animation to menus
 [patch.crates-io]
 gpui-base = { path = "vendor/gpui-base" }
 

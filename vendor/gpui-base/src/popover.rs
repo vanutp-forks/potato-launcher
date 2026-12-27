@@ -1,10 +1,10 @@
 use std::rc::Rc;
 
 use gpui::{
-    Anchor, Animation, AnimationExt as _, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
+    Anchor, AnyElement, App, Context, DismissEvent, ElementId, EventEmitter, FocusHandle,
     Focusable, InteractiveElement as _, IntoElement, KeyBinding, MouseButton, ParentElement as _,
     Render, RenderOnce, Role, StatefulInteractiveElement as _, StyleRefinement, Styled,
-    Subscription, Window, div, prelude::FluentBuilder as _, px,
+    Subscription, Window, div, prelude::FluentBuilder as _,
 };
 
 use crate::{
@@ -14,8 +14,6 @@ use crate::{
 
 const CONTEXT: &str = "Popover";
 const CONTENT_CONTEXT: &str = "PopoverContent";
-const ENTER_DURATION: std::time::Duration = std::time::Duration::from_millis(150);
-const ENTER_OFFSET: f32 = -8.;
 
 pub(crate) fn init(cx: &mut App) {
     cx.bind_keys([
@@ -48,8 +46,6 @@ pub struct PopoverState {
     /// Held while open, so that a state collected without being closed — this
     /// lives in element state — takes its registration with it.
     deferred_context: Option<DeferredPopover>,
-    /// Keys the enter animation, so it plays on every open, not just the first.
-    opened: u64,
 }
 
 impl PopoverState {
@@ -61,8 +57,12 @@ impl PopoverState {
             open: default_open,
             on_open_change: None,
             dismiss_subscription: None,
-            deferred_context: None,
-            opened: 0,
+            // A popover that starts open is still an open popup: it owns a
+            // deferred interaction context from the start, so a popup opened
+            // from inside it is nested and a press in that popup does not
+            // dismiss it. Without this, only a popover opened by a transition
+            // (its trigger, `show`, a controlled `open`) would register one.
+            deferred_context: default_open.then(|| GlobalState::register_deferred_popover(cx)),
         }
     }
 
@@ -92,9 +92,6 @@ impl PopoverState {
 
     #[doc(hidden)]
     pub fn set_open(&mut self, open: bool, cx: &mut Context<Self>) {
-        if open && !self.open {
-            self.opened += 1;
-        }
         self.open = open;
         self.deferred_context = open.then(|| GlobalState::register_deferred_popover(cx));
     }
@@ -248,6 +245,7 @@ pub struct Popover {
     style: StyleRefinement,
     anchor: Anchor,
     offset: gpui::Pixels,
+    boundary: Option<gpui::Bounds<gpui::Pixels>>,
     on_position: Option<Box<dyn Fn(ResolvedPosition, gpui::Bounds<gpui::Pixels>)>>,
     default_open: bool,
     open: Option<bool>,
@@ -266,6 +264,7 @@ impl Popover {
             style: StyleRefinement::default(),
             anchor: Anchor::TopLeft,
             offset: gpui::px(0.),
+            boundary: None,
             on_position: None,
             default_open: false,
             open: None,
@@ -286,6 +285,13 @@ impl Popover {
     /// Gap from the trigger along the anchor's outward direction, zero by default.
     pub fn offset(mut self, offset: gpui::Pixels) -> Self {
         self.offset = offset;
+        self
+    }
+
+    /// Keep the popup inside `boundary`, in window coordinates, rather than
+    /// the whole window. See [`crate::Positioner::boundary`].
+    pub fn boundary(mut self, boundary: gpui::Bounds<gpui::Pixels>) -> Self {
+        self.boundary = Some(boundary);
         self
     }
 
@@ -386,7 +392,6 @@ impl RenderOnce for Popover {
         });
 
         let open = state.read(cx).is_open();
-        let opened = state.read(cx).opened;
         let focus_handle = state.read(cx).focus_handle(cx);
         let Some(trigger) = self.trigger else {
             return div().id("empty").into_any_element();
@@ -396,6 +401,7 @@ impl RenderOnce for Popover {
             .refine_style(&self.style)
             .anchor(self.anchor)
             .offset(self.offset)
+            .when_some(self.boundary, |this, boundary| this.boundary(boundary))
             .when_some(self.on_position, |this, callback| {
                 this.on_position(callback)
             })
@@ -433,6 +439,8 @@ impl RenderOnce for Popover {
             .tab_group()
             .track_focus(&focus_handle)
             .key_context(CONTENT_CONTEXT)
+            // Keep an Enter nothing inside acted on from an outer dialog's confirm.
+            .on_key_down(crate::actions::claim_enter)
             .on_action(window.listener_for(&state, PopoverState::on_action_cancel))
             .when_some(self.content, |this, content| {
                 this.child(state.update(cx, |state, cx| (content)(state, window, cx)))
@@ -460,16 +468,6 @@ impl RenderOnce for Popover {
                     }
                 })
             });
-        let content = content.with_animation(
-            ElementId::NamedInteger("popover-enter".into(), opened),
-            Animation::new(ENTER_DURATION).with_easing(crate::animation::ease_out_cubic),
-            |content, delta| {
-                content
-                    .relative()
-                    .top(px(ENTER_OFFSET * (1. - delta)))
-                    .opacity(delta)
-            },
-        );
         popup.content(content).into_any_element()
     }
 }
