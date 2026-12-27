@@ -210,7 +210,7 @@ impl Render for MemoryControl {
             .child(
                 h_flex()
                     .w_full()
-                    .items_center()
+                    .items_start()
                     .gap_4()
                     .child(
                         v_flex()
@@ -242,6 +242,7 @@ impl Render for MemoryControl {
                                             .absolute()
                                             .top_0()
                                             .left(relative(default_fraction))
+                                            .mt(px(-8.0))
                                             .ml(px(-1.0))
                                             .w(px(2.0))
                                             .h(px(6.0))

@@ -398,7 +398,7 @@ impl InstancesPage {
             .iter()
             .position(|choice| *choice == instance.jvm_gc_opts)
             .unwrap_or(0);
-        let gc = super::common::segmented("jvm-gc", gc_labels, gc_selected, {
+        let gc = super::common::segmented(cx, "jvm-gc", gc_labels, gc_selected, {
             let sender = sender.clone();
             let handle = handle.clone();
             move |index, _, _| {

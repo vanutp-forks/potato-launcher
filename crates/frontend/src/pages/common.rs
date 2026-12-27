@@ -1,7 +1,11 @@
 use std::{collections::BTreeMap, process::Command};
 
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{ActiveTheme, Sizable, h_flex, v_flex};
+use gpui_kit::component::{
+    ActiveTheme, Sizable,
+    button::{Toggle, ToggleGroup},
+    h_flex, v_flex,
+};
 use gpui_kit::{App, Hsla, IntoElement, ParentElement, Styled, div, prelude::*};
 use launcher_auth::providers::AuthProviderConfig;
 use launcher_bridge::{
@@ -401,22 +405,31 @@ pub fn avatar(name: &str) -> gpui_kit::component::avatar::Avatar {
     })
 }
 
-/// A one-of-many choice; the selected option stands out as a raised pill.
+/// A one-of-many choice
 pub fn segmented(
+    cx: &App,
     id: impl Into<gpui_kit::ElementId>,
     labels: impl IntoIterator<Item = String>,
     selected: usize,
     on_select: impl Fn(usize, &mut gpui_kit::Window, &mut App) + 'static,
-) -> gpui_kit::component::tab::TabBar {
-    use gpui_kit::component::Sizable as _;
-    gpui_kit::component::tab::TabBar::new(id)
-        .segmented()
+) -> ToggleGroup {
+    ToggleGroup::new(id)
+        .single()
         .small()
-        .selected_index(selected)
-        .children(
-            labels
-                .into_iter()
-                .map(|label| gpui_kit::component::tab::Tab::new().label(label)),
-        )
-        .on_click(move |index, window, cx| on_select(*index, window, cx))
+        .gap_1()
+        .p_1()
+        .rounded(cx.theme().radius_lg)
+        .bg(cx.theme().tab_bar_segmented)
+        .text_color(cx.theme().tab_foreground)
+        .children(labels.into_iter().enumerate().map(|(index, label)| {
+            Toggle::new(index)
+                .label(label)
+                .px_3()
+                .checked(index == selected)
+        }))
+        .on_click(move |checked, window, cx| {
+            if let Some(index) = checked.iter().position(|checked| *checked) {
+                on_select(index, window, cx);
+            }
+        })
 }

@@ -525,6 +525,7 @@ fn loader_toggle(selected: LocalLoader, cx: &mut Context<InstancesPage>) -> impl
         .unwrap_or(0);
     let page = cx.entity().downgrade();
     super::common::segmented(
+        cx,
         "create-local-loader",
         labels,
         selected,

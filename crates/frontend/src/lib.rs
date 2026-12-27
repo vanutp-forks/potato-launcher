@@ -17,7 +17,7 @@ use entity::{
 };
 use gpui_kit::{
     App, AppContext, Bounds, KeyBinding, TitlebarOptions, WindowBounds, WindowOptions, actions, px,
-    size,
+    rgb, size,
 };
 use launcher_bridge::{BackendSender, FrontendReceiver};
 use launcher_build_config::{launcher_app_id, launcher_name};
@@ -52,10 +52,12 @@ pub fn start(
         .run(move |cx: &mut App| {
             gpui_kit::init(cx);
             gpui_kit::component::Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
-            let theme = gpui_kit::component::Theme::global_mut(cx);
-            theme.overlay = gpui_kit::black().opacity(0.55);
-            theme.popover = theme.tab_bar;
-            theme.notification.placement = gpui_kit::Anchor::BottomRight;
+            gpui_kit::component::Theme::update(cx, |theme| {
+                theme.overlay = gpui_kit::black().opacity(0.55);
+                theme.popover = theme.tab_bar;
+                theme.notification.placement = gpui_kit::Anchor::BottomRight;
+                theme.accent = rgb(0x393939).into();
+            });
             cx.bind_keys([
                 #[cfg(target_os = "macos")]
                 KeyBinding::new("cmd-q", Quit, None),

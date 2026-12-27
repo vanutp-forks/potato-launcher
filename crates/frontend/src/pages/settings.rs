@@ -93,6 +93,7 @@ impl InstancesPage {
                 .position(|(code, _)| settings.language == *code)
                 .unwrap_or(0);
             super::common::segmented(
+                cx,
                 "language",
                 languages.iter().map(|(_, label)| label.to_string()),
                 selected,
