@@ -47,18 +47,6 @@ impl Kind {
         }
     }
 
-    fn detail(self) -> &'static str {
-        match self {
-            Kind::WindowsExe => "Executable",
-            Kind::MacosDmg => "Disk image",
-            Kind::MacosArchive => "Archive",
-            Kind::LinuxBin => "Binary",
-            Kind::FlatpakRef => "Flatpak",
-            Kind::FlatpakBundle => "Flatpak bundle",
-            Kind::FlatpakRepo => "",
-        }
-    }
-
     /// Symbol id in downloads.html.
     fn icon(self) -> &'static str {
         match self {
@@ -150,18 +138,19 @@ fn render_index(page: &Page) -> String {
     let shared = (shown.len() == 1).then(|| shown.into_iter().next().expect("one version"));
     let mut downloads = String::new();
     for kind in page.files {
-        let mut detail = kind.detail().to_string();
-        if shared.is_none()
+        let detail = if shared.is_none()
             && let Some(version) = page.versions.get(kind.os())
         {
-            detail.push_str(&format!(" · {}", escape(version)));
-        }
+            format!("<span class=\"detail\">{}</span>", escape(version))
+        } else {
+            "".to_string()
+        };
         downloads.push_str(&format!(
             r##"<a class="download" data-os="{os}" href="launcher/{os}/{href}" download="{file}">
 <svg><use href="#{icon}"/></svg>
 <span class="tag">Your system</span>
 <span class="title">{title}</span>
-<span class="detail">{detail}</span>
+{detail}
 <span class="button">Download</span>
 </a>
 "##,
@@ -353,7 +342,8 @@ mod tests {
         assert_eq!(same.matches("v2").count(), 1, "{same}");
         let mixed = page("v1");
         assert!(
-            mixed.contains("Executable · v1") && mixed.contains("Binary · v2"),
+            mixed.contains(r#"<span class="detail">v1</span>"#)
+                && mixed.contains(r#"<span class="detail">v2</span>"#),
             "{mixed}"
         );
     }
