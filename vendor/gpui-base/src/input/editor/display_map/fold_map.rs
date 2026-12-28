@@ -288,23 +288,25 @@ impl FoldMap {
 
     /// Set a fold at the given start_line (must be in candidates)
     pub(super) fn set_folded(&mut self, start_line: usize, folded: bool) {
+        let position = self
+            .folded
+            .binary_search_by_key(&start_line, |f| f.start_line);
         if folded {
-            // Find the candidate range for this start_line
-            if let Some(candidate) = self.candidates.iter().find(|c| c.start_line == start_line) {
-                // Add to folded if not already present
-                if !self.folded.iter().any(|f| f.start_line == start_line) {
-                    self.folded.push(*candidate);
-                    self.folded.sort_by_key(|r| r.start_line);
-                    self.needs_rebuild = true;
-                    self.version = self.version.wrapping_add(1);
-                }
+            let Ok(candidate) = self
+                .candidates
+                .binary_search_by_key(&start_line, |c| c.start_line)
+            else {
+                return;
+            };
+            if let Err(index) = position {
+                self.folded.insert(index, self.candidates[candidate]);
+                self.needs_rebuild = true;
+                self.version = self.version.wrapping_add(1);
             }
         } else {
-            // Remove from folded
-            let folded = self.folded.len();
-            self.folded.retain(|f| f.start_line != start_line);
             self.needs_rebuild = true;
-            if self.folded.len() != folded {
+            if let Ok(index) = position {
+                self.folded.remove(index);
                 self.version = self.version.wrapping_add(1);
             }
         }
@@ -318,12 +320,16 @@ impl FoldMap {
 
     /// Check if a line is currently folded
     pub(super) fn is_folded_at(&self, start_line: usize) -> bool {
-        self.folded.iter().any(|f| f.start_line == start_line)
+        self.folded
+            .binary_search_by_key(&start_line, |f| f.start_line)
+            .is_ok()
     }
 
     /// Check if a line is a fold candidate
     pub(super) fn is_fold_candidate(&self, start_line: usize) -> bool {
-        self.candidates.iter().any(|c| c.start_line == start_line)
+        self.candidates
+            .binary_search_by_key(&start_line, |c| c.start_line)
+            .is_ok()
     }
 
     /// Get all fold candidates

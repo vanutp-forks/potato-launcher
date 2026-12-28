@@ -226,10 +226,11 @@ impl InputHighlighter for LogHighlighter {
     fn fold_ranges_for_edit(&self, range: Range<usize>, text: &Rope) -> Vec<FoldRange> {
         let first = text.offset_to_point(range.start.min(text.len())).row;
         let last = text.offset_to_point(range.end.min(text.len())).row;
-        self.folds
-            .borrow()
+        let folds = self.folds.borrow();
+        let from = folds.partition_point(|fold| fold.start_line < first);
+        folds[from..]
             .iter()
-            .filter(|fold| fold.start_line >= first && fold.start_line <= last)
+            .take_while(|fold| fold.start_line <= last)
             .copied()
             .collect()
     }
@@ -481,11 +482,10 @@ impl LogView {
             state.set_readonly(true, cx);
             state.set_fold_placeholder_renderer(
                 Some(Rc::new(move |line| {
-                    let hidden = placeholder_folds
-                        .borrow()
-                        .iter()
-                        .find(|fold| fold.start_line == line)
-                        .map_or(0, |fold| fold.end_line - fold.start_line - 1);
+                    let folds = placeholder_folds.borrow();
+                    let hidden = folds
+                        .binary_search_by_key(&line, |fold| fold.start_line)
+                        .map_or(0, |ix| folds[ix].end_line - folds[ix].start_line - 1);
                     div()
                         .ml_2()
                         .px_1p5()
@@ -621,11 +621,9 @@ impl LogView {
                 this.editor.update(cx, |state, cx| {
                     state.set_value(loaded.text, window, cx);
                     state.set_highlighter(LOG_LANGUAGE, cx);
-                    state.apply_highlighter_fold_candidates(folds.clone(), cx);
+                    state.apply_highlighter_fold_candidates(folds, cx);
                     if collapse {
-                        for fold in &folds {
-                            state.set_folded(fold.start_line, true, cx);
-                        }
+                        state.fold_all(cx);
                     }
                     state.set_scroll_y_f64(SCROLL_TO_END, cx);
                 });
@@ -690,31 +688,25 @@ impl LogView {
                 let at_bottom = Self::at_bottom(state);
                 let scroll = state.scroll_y_f64();
                 state.set_value(kept, window, cx);
-                state.apply_highlighter_fold_candidates(folds.clone(), cx);
+                state.apply_highlighter_fold_candidates(folds, cx);
                 if collapse {
-                    for fold in &folds {
-                        state.set_folded(fold.start_line, true, cx);
-                    }
+                    state.fold_all(cx);
                 }
                 state.set_scroll_y_f64(if at_bottom { SCROLL_TO_END } else { scroll }, cx);
             });
             return;
         }
 
-        let previous_folds: Vec<usize> = self
+        // appending may edit the last line and change the folds
+        let tail = self.kinds.borrow().len().saturating_sub(1);
+        let previous_tail = self
             .folds
             .borrow()
-            .iter()
-            .map(|fold| fold.start_line)
-            .collect();
-        let folded_before: Vec<usize> = {
-            let display_map = self.editor.read(cx).display_map();
-            previous_folds
-                .iter()
-                .copied()
-                .filter(|start| display_map.is_folded_at(*start))
-                .collect()
-        };
+            .last()
+            .filter(|fold| fold.end_line >= tail)
+            .map(|fold| fold.start_line);
+        let tail_was_folded = previous_tail
+            .is_some_and(|start| self.editor.read(cx).display_map().is_folded_at(start));
         let prev = self.kinds.borrow().last().copied();
         let added = classify_lines(lines.split('\n'), prev);
         let text = if continues {
@@ -738,15 +730,23 @@ impl LogView {
             state.set_selected_range(end..end, cx);
             state.insert(text, window, cx);
             state.set_selected_range(selection, cx);
-            state.apply_highlighter_fold_candidates(folds.clone(), cx);
-            for fold in &folds {
-                let start = fold.start_line;
-                let is_new = !previous_folds.contains(&start);
-                if folded_before.contains(&start) || (collapse && is_new) {
-                    state.set_folded(start, false, cx);
-                    state.set_folded(start, true, cx);
-                }
-            }
+            let tail_folds: Vec<usize> = folds
+                .iter()
+                .rev()
+                .take_while(|fold| fold.end_line >= tail)
+                .map(|fold| fold.start_line)
+                .collect();
+            state.apply_highlighter_fold_candidates(folds, cx);
+            state.set_initial_folded_lines(
+                tail_folds.into_iter().filter(|start| {
+                    if Some(*start) == previous_tail {
+                        tail_was_folded
+                    } else {
+                        collapse
+                    }
+                }),
+                cx,
+            );
             state.set_scroll_y_f64(if at_bottom { SCROLL_TO_END } else { scroll }, cx);
         });
         cx.notify();
@@ -774,12 +774,9 @@ impl LogView {
 
     fn set_collapse(&mut self, collapse: bool, cx: &mut Context<Self>) {
         self.collapse = collapse;
-        let folds = self.folds.borrow().clone();
         self.editor.update(cx, |state, cx| {
             if collapse {
-                for fold in &folds {
-                    state.set_folded(fold.start_line, true, cx);
-                }
+                state.fold_all(cx);
             } else {
                 state.unfold_all(cx);
             }
