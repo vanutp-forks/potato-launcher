@@ -782,13 +782,16 @@ async fn enabled_jars_with_one_mod_id_conflict() {
     );
 }
 
-#[tokio::test]
-async fn committed_jars_work_with_git_lfs() {
-    let has_lfs = Command::new("git")
+fn has_lfs() -> bool {
+    Command::new("git")
         .args(["lfs", "version"])
         .output()
-        .is_ok_and(|output| output.status.success());
-    if !has_lfs {
+        .is_ok_and(|output| output.status.success())
+}
+
+#[tokio::test]
+async fn committed_jars_work_with_git_lfs() {
+    if !has_lfs() {
         return;
     }
     let mut s = Setup::new();
@@ -810,6 +813,54 @@ async fn committed_jars_work_with_git_lfs() {
     std::fs::remove_file(s.game.join("mods/jei.jar")).unwrap();
     sync::push(&mut s.ctx, "prism", true).await.unwrap();
     assert_eq!(read(&s.game.join("mods/jei.jar")), "jei");
+}
+
+#[tokio::test]
+async fn managed_files_work_with_git_lfs() {
+    if !has_lfs() {
+        return;
+    }
+    let mut s = Setup::new();
+    let in_repo = s.repo.join("config/icon.png");
+    let in_prism = s.game.join("config/icon.png");
+    git(&s.repo, &["lfs", "install", "--local"]);
+    write(
+        &s.repo.join(".gitattributes"),
+        "*.png filter=lfs diff=lfs merge=lfs -text\n",
+    );
+    s.commit("lfs");
+    write(&in_prism, "one");
+    write(&s.game.join("config/empty.png"), "");
+    sync::pull(&mut s.ctx, "prism", false).await.unwrap();
+    s.commit("pull");
+    assert_eq!(read(&in_repo), "one");
+    let pointer = git(&s.repo, &["cat-file", "-p", "HEAD:config/icon.png"]);
+    assert!(pointer.starts_with("version https://git-lfs"), "{pointer}");
+    sync::push(&mut s.ctx, "prism", false).await.unwrap();
+    assert_eq!(read(&in_prism), "one");
+
+    // A pointer in the instance is replaced with the file.
+    write(&in_prism, &pointer);
+    sync::push(&mut s.ctx, "prism", false).await.unwrap();
+    assert_eq!(read(&in_prism), "one");
+
+    write(&in_repo, "two");
+    s.commit("edit");
+    sync::push(&mut s.ctx, "prism", false).await.unwrap();
+    assert_eq!(read(&in_prism), "two");
+    for _ in 0..2 {
+        sync::push(&mut s.ctx, "main", false).await.unwrap();
+        assert_eq!(read(&s.server.join("config/icon.png")), "two");
+    }
+
+    write(&in_prism, "three");
+    let err = sync::push(&mut s.ctx, "prism", false).await.unwrap_err();
+    assert!(err.to_string().contains("M config/icon.png"), "{err}");
+    sync::pull(&mut s.ctx, "prism", false).await.unwrap();
+    assert_eq!(read(&in_repo), "three");
+    s.commit("pull again");
+    sync::push(&mut s.ctx, "prism", false).await.unwrap();
+    assert_eq!(read(&in_prism), "three");
 }
 
 async fn jar(name: &str, content: &str) -> Vec<u8> {

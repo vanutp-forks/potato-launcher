@@ -6,12 +6,14 @@ use std::{
 };
 
 use anyhow::{Context, bail};
+use sha2::{Digest, Sha256};
 
 use crate::{
     config::INDEX_DIRS,
     index::{DISABLED_SUFFIX, is_indexed_binary},
 };
 
+/// Contents are as git stores them, so Git LFS files are pointers.
 pub type Files = BTreeMap<String, Vec<u8>>;
 
 /// A committed jar in `Files`: its blob id instead of its bytes.
@@ -37,6 +39,19 @@ pub fn is_committed_binary(path: &str) -> bool {
 }
 
 const LFS_POINTER: &[u8] = b"version https://git-lfs.github.com/spec/v1";
+
+pub fn is_lfs_pointer(content: &[u8]) -> bool {
+    content.len() < 1024 && content.starts_with(LFS_POINTER)
+}
+
+pub fn lfs_pointer(content: &[u8]) -> Vec<u8> {
+    format!(
+        "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize {}\n",
+        hex::encode(Sha256::digest(content)),
+        content.len()
+    )
+    .into_bytes()
+}
 
 pub const SNAPSHOT_PREFIX: &str = "potato snapshot";
 
@@ -289,6 +304,28 @@ impl Git {
         Ok(false)
     }
 
+    pub fn lfs_paths(&self, paths: &[&str]) -> anyhow::Result<Vec<String>> {
+        let out = self.checked(
+            &["check-attr", "-z", "--stdin", "filter"],
+            &[],
+            Some(paths.join("\0").as_bytes()),
+        )?;
+        let out = String::from_utf8(out)?;
+        let fields = out.split('\0').collect::<Vec<_>>();
+        Ok(fields
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|record| record[2] == "lfs")
+            .map(|record| record[0].to_string())
+            .collect())
+    }
+
+    pub fn store_lfs(&self, path: &str, content: &[u8]) -> anyhow::Result<()> {
+        self.checked(&["lfs", "clean", "--", path], &[], Some(content))
+            .map(drop)
+    }
+
     /// Goes through the repo's filters, so with Git LFS the blob is a pointer.
     pub fn store_file(&self, path: &str, file: &Path) -> anyhow::Result<String> {
         let file = file.to_string_lossy();
@@ -306,7 +343,7 @@ impl Git {
             bail!("can't read {path} from git");
         }
         let is_pointer =
-            std::fs::metadata(dest)?.len() < 1024 && std::fs::read(dest)?.starts_with(LFS_POINTER);
+            std::fs::metadata(dest)?.len() < 1024 && is_lfs_pointer(&std::fs::read(dest)?);
         if !is_pointer {
             return Ok(());
         }

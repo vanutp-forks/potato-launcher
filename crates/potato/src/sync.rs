@@ -9,7 +9,10 @@ use crate::{
     build::{mod_id_of, read_mod_id},
     config::{Config, INDEX_DIRS, LOCAL_DIR, set_versions},
     ctx::Ctx,
-    git::{Files, Git, SNAPSHOT_PREFIX, as_blob_ref, blob_ref, is_committed_binary},
+    git::{
+        Files, Git, SNAPSHOT_PREFIX, as_blob_ref, blob_ref, is_committed_binary, is_lfs_pointer,
+        lfs_pointer,
+    },
     index::{
         DISABLED_SUFFIX, INDEX_SUFFIX, IndexFile, Side, current_os, index_dir_of, index_name,
         index_path, is_indexed_binary,
@@ -195,7 +198,36 @@ pub async fn read_target(
             }
         }
     }
+    point_to_lfs(&ctx.git, config, base_domain, mode, &mut snapshot)?;
     Ok(snapshot)
+}
+
+fn point_to_lfs(
+    git: &Git,
+    config: &Config,
+    base_domain: &Files,
+    mode: Mode,
+    snapshot: &mut Files,
+) -> anyhow::Result<()> {
+    let managed = snapshot
+        .keys()
+        .filter(|path| config.is_managed_file(path))
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    for path in git.lfs_paths(&managed)? {
+        let content = &snapshot[&path];
+        let base = base_domain.get(&path);
+        // Files committed before LFS tracked them aren't pointers in git.
+        if content.is_empty() || is_lfs_pointer(content) || base == Some(content) {
+            continue;
+        }
+        let pointer = lfs_pointer(content);
+        if mode == Mode::Pull && base != Some(&pointer) {
+            git.store_lfs(&path, content)?;
+        }
+        snapshot.insert(path, pointer);
+    }
+    Ok(())
 }
 
 fn prism_managed_files(config: &Config, game_dir: &Path) -> anyhow::Result<Vec<(String, PathBuf)>> {
@@ -926,7 +958,15 @@ pub async fn push(ctx: &mut Ctx, name: &str, force: bool) -> anyhow::Result<()> 
             continue;
         }
         let full = target.game_dir.join(path);
-        if std::fs::read(&full).ok().as_ref() != Some(content) {
+        let up_to_date = std::fs::read(&full).is_ok_and(|current| {
+            if is_lfs_pointer(content) {
+                lfs_pointer(&current) == *content
+            } else {
+                current == *content
+            }
+        });
+        if !up_to_date {
+            let content = ctx.resolve_lfs(path, content).await?;
             if let Some(parent) = full.parent() {
                 std::fs::create_dir_all(parent)?;
             }

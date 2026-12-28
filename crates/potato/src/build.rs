@@ -214,7 +214,7 @@ pub async fn build(ctx: &mut Ctx, commit: &str) -> anyhow::Result<BuildOutput> {
         if config.is_managed_file(path) {
             let full = source.join(path);
             std::fs::create_dir_all(full.parent().expect("has parent"))?;
-            std::fs::write(full, content)?;
+            std::fs::write(full, ctx.resolve_lfs(path, content).await?)?;
         }
     }
 
