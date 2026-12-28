@@ -129,7 +129,7 @@ fn progress_bar(
                     div()
                         .h_full()
                         .rounded_full()
-                        .bg(cx.theme().accent)
+                        .bg(cx.theme().progress_bar)
                         .w(gpui_kit::relative(fraction)),
                 ),
         )
