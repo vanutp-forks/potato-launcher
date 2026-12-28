@@ -1,9 +1,10 @@
 use std::{collections::HashMap, path::Path};
 
 use async_zip::base::read1::seek::ZipArchiveReader;
-use futures::io::{AsyncReadExt as _, Cursor};
+use futures::io::{AsyncBufRead, AsyncReadExt as _, AsyncSeek, Cursor};
 use log::warn;
 use serde_json::Value;
+use tokio_util::compat::TokioAsyncReadCompatExt as _;
 
 const FABRIC_MOD_JSON: &str = "fabric.mod.json";
 const NEOFORGE_MODS_TOML: &str = "META-INF/neoforge.mods.toml";
@@ -17,8 +18,6 @@ const LEGACY_INFO_FILES: &[&str] = &[
 ];
 
 const JARJAR_PREFIX: &str = "META-INF/jarjar/";
-
-type JarReader = ZipArchiveReader<Cursor<Vec<u8>>>;
 
 const PACKAGING_SUFFIXES: &[&str] = &[
     "-all",
@@ -61,8 +60,9 @@ pub async fn extract_mod_id_named(
     path: &Path,
     filename: &str,
 ) -> Result<Option<String>, ExtractModIdError> {
-    let bytes = tokio::fs::read(path).await?;
-    if let Some(id) = extract_mod_id_from_bytes(bytes).await? {
+    let file = tokio::io::BufReader::new(tokio::fs::File::open(path).await?);
+    let reader = ZipArchiveReader::open(file.compat()).await?;
+    if let Some(id) = extract_mod_id_from_jar(reader).await? {
         return Ok(Some(id));
     }
 
@@ -74,9 +74,9 @@ pub async fn extract_mod_id_named(
     Ok(None)
 }
 
-async fn extract_mod_id_from_bytes(bytes: Vec<u8>) -> Result<Option<String>, ExtractModIdError> {
-    let mut reader = ZipArchiveReader::open(Cursor::new(bytes)).await?;
-
+async fn extract_mod_id_from_jar<R: AsyncBufRead + AsyncSeek + Unpin + Send>(
+    mut reader: ZipArchiveReader<R>,
+) -> Result<Option<String>, ExtractModIdError> {
     let entry_indices = reader
         .cdrs()
         .iter()
@@ -113,8 +113,8 @@ async fn extract_mod_id_from_bytes(bytes: Vec<u8>) -> Result<Option<String>, Ext
     extract_mod_id_from_jarjar(&mut reader, &entry_indices).await
 }
 
-async fn extract_mod_id_from_jarjar(
-    reader: &mut JarReader,
+async fn extract_mod_id_from_jarjar<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
     entry_indices: &HashMap<String, usize>,
 ) -> Result<Option<String>, ExtractModIdError> {
     let mut nested_jars = entry_indices
@@ -126,7 +126,8 @@ async fn extract_mod_id_from_jarjar(
 
     for (_, index) in nested_jars {
         let bytes = read_zip_entry_bytes(reader, index).await?;
-        if let Some(id) = Box::pin(extract_mod_id_from_bytes(bytes)).await? {
+        let nested = ZipArchiveReader::open(Cursor::new(bytes)).await?;
+        if let Some(id) = Box::pin(extract_mod_id_from_jar(nested)).await? {
             return Ok(Some(id));
         }
     }
@@ -233,13 +234,16 @@ fn is_valid_mod_id(id: &str) -> bool {
         && chars.all(|ch| matches!(ch, 'a'..='z' | '0'..='9' | '_' | '-'))
 }
 
-async fn read_zip_entry(reader: &mut JarReader, index: usize) -> Result<String, ExtractModIdError> {
+async fn read_zip_entry<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
+    index: usize,
+) -> Result<String, ExtractModIdError> {
     let bytes = read_zip_entry_bytes(reader, index).await?;
     Ok(strip_bom(&String::from_utf8_lossy(&bytes)).to_owned())
 }
 
-async fn read_zip_entry_bytes(
-    reader: &mut JarReader,
+async fn read_zip_entry_bytes<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
     index: usize,
 ) -> Result<Vec<u8>, ExtractModIdError> {
     let mut entry = reader.file(index).await?;
@@ -264,8 +268,8 @@ fn parse_json_lenient(content: &str) -> Result<Value, serde_json::Error> {
         .or_else(|_| serde_json::from_str(&sanitize_json_control_chars(content)))
 }
 
-async fn read_fabric_mod_id(
-    reader: &mut JarReader,
+async fn read_fabric_mod_id<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
     index: usize,
 ) -> Result<Option<String>, ExtractModIdError> {
     let content = read_zip_entry(reader, index).await?;
@@ -277,8 +281,8 @@ async fn read_fabric_mod_id(
         .map(str::to_owned))
 }
 
-async fn read_mods_toml_mod_id(
-    reader: &mut JarReader,
+async fn read_mods_toml_mod_id<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
     index: usize,
 ) -> Result<Option<String>, ExtractModIdError> {
     let content = read_zip_entry(reader, index).await?;
@@ -297,8 +301,8 @@ fn normalize_legacy_info_json(content: &str) -> String {
     content.replace("\n\n", "\\n").replace('\n', "")
 }
 
-async fn read_mcmod_info_mod_id(
-    reader: &mut JarReader,
+async fn read_mcmod_info_mod_id<R: AsyncBufRead + AsyncSeek + Unpin>(
+    reader: &mut ZipArchiveReader<R>,
     index: usize,
     entry_name: &str,
 ) -> Result<Option<String>, ExtractModIdError> {
