@@ -1,9 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+};
 
 use crate::{
     config::{Config, LocalConfig, cache_dir},
     fetch::FileCache,
-    git::Git,
+    git::{Git, is_lfs_pointer},
     hashcache::HashCache,
 };
 
@@ -40,6 +43,19 @@ impl Ctx {
 
     pub fn local(&self) -> anyhow::Result<LocalConfig> {
         LocalConfig::load(&self.repo)
+    }
+
+    pub async fn resolve_lfs<'a>(
+        &mut self,
+        path: &str,
+        content: &'a [u8],
+    ) -> anyhow::Result<Cow<'a, [u8]>> {
+        if !is_lfs_pointer(content) {
+            return Ok(Cow::Borrowed(content));
+        }
+        let blob = self.git.blob_ids(&[content])?.remove(0);
+        let (_, cached) = self.committed(&blob, path).await?;
+        Ok(Cow::Owned(std::fs::read(cached)?))
     }
 
     /// A committed jar's sha1 and cached copy.
