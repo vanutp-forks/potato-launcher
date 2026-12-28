@@ -55,6 +55,83 @@ pub fn lfs_pointer(content: &[u8]) -> Vec<u8> {
 
 pub const SNAPSHOT_PREFIX: &str = "potato snapshot";
 
+fn join_in_repo(dir: &str, target: &str) -> Option<String> {
+    if target.starts_with('/') {
+        return None;
+    }
+    let mut parts = dir.split('/').filter(|p| !p.is_empty()).collect::<Vec<_>>();
+    for part in target.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+fn real_path(path: &str, links: &BTreeMap<String, String>) -> anyhow::Result<String> {
+    let mut path = path.to_string();
+    for _ in 0..40 {
+        let link = path
+            .match_indices('/')
+            .map(|(i, _)| i)
+            .chain([path.len()])
+            .find(|&i| links.contains_key(&path[..i]));
+        let Some(end) = link else {
+            return Ok(path);
+        };
+        let parent = path[..end]
+            .rsplit_once('/')
+            .map_or("", |(parent, _)| parent);
+        let target = join_in_repo(parent, &links[&path[..end]])
+            .with_context(|| format!("symlink {} points outside the repo", &path[..end]))?;
+        path = format!("{target}{}", &path[end..]);
+    }
+    bail!("too many levels of symlinks in {path}")
+}
+
+/// Turns symlinks into blob ids of their targets, expanding directory links.
+fn resolve_links_in(
+    blobs: &mut BTreeMap<String, String>,
+    links: BTreeMap<String, String>,
+) -> anyhow::Result<()> {
+    let mut pending = links.keys().cloned().collect::<Vec<_>>();
+    while !pending.is_empty() {
+        let mut blocked = vec![];
+        for link in &pending {
+            let real = real_path(link, &links)?;
+            let dir = format!("{real}/");
+            if pending.iter().any(|other| other.starts_with(&dir)) {
+                blocked.push(link.clone());
+                continue;
+            }
+            if let Some(sha) = blobs.get(&real) {
+                blobs.insert(link.clone(), sha.clone());
+                continue;
+            }
+            let inner = blobs
+                .iter()
+                .filter_map(|(path, sha)| {
+                    let rest = path.strip_prefix(&dir)?;
+                    Some((format!("{link}/{rest}"), sha.clone()))
+                })
+                .collect::<Vec<_>>();
+            if inner.is_empty() {
+                bail!("symlink {link} points to {real}, which isn't committed");
+            }
+            blobs.extend(inner);
+        }
+        if blocked.len() == pending.len() {
+            bail!("symlink loop at {}", pending[0]);
+        }
+        pending = blocked;
+    }
+    Ok(())
+}
+
 pub struct Git {
     dir: PathBuf,
 }
@@ -187,48 +264,54 @@ impl Git {
     }
 
     pub fn read_tree(&self, commit: &str) -> anyhow::Result<Files> {
+        self.read_tree_with(commit, false)
+    }
+
+    pub fn read_tree_resolved(&self, commit: &str) -> anyhow::Result<Files> {
+        self.read_tree_with(commit, true)
+    }
+
+    fn read_tree_with(&self, commit: &str, resolve_links: bool) -> anyhow::Result<Files> {
         let listing = self.checked(&["ls-tree", "-r", "-z", "--full-tree", commit], &[], None)?;
-        let mut entries = vec![];
-        let mut binaries = vec![];
+        let mut blobs = BTreeMap::new();
+        let mut links = BTreeMap::new();
         for record in listing.split(|byte| *byte == 0).filter(|r| !r.is_empty()) {
             let record = std::str::from_utf8(record)?;
             let (meta, path) = record.split_once('\t').context("bad ls-tree output")?;
             let mut parts = meta.split_whitespace();
-            let (_, kind, sha) = (parts.next(), parts.next(), parts.next());
+            let (mode, kind, sha) = (parts.next(), parts.next(), parts.next());
             let Some(sha) = sha.filter(|_| kind == Some("blob")) else {
                 continue;
             };
-            if is_committed_binary(path) {
-                binaries.push((path.to_string(), sha.to_string()));
+            if resolve_links && mode == Some("120000") {
+                links.insert(path.to_string(), sha.to_string());
             } else {
-                entries.push((path.to_string(), sha.to_string()));
+                blobs.insert(path.to_string(), sha.to_string());
             }
         }
-        let input = entries
-            .iter()
-            .map(|(_, sha)| format!("{sha}\n"))
-            .collect::<String>();
-        let output = self.checked(&["cat-file", "--batch"], &[], Some(input.as_bytes()))?;
+        if !links.is_empty() {
+            let targets = self.read_blobs(&links.values().cloned().collect::<Vec<_>>())?;
+            let links = links
+                .into_keys()
+                .zip(targets)
+                .map(|(path, target)| Ok((path, String::from_utf8(target)?)))
+                .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+            resolve_links_in(&mut blobs, links)?;
+        }
+        let (binaries, entries): (Vec<_>, Vec<_>) = blobs
+            .into_iter()
+            .partition(|(path, _)| is_committed_binary(path));
         let mut files = binaries
             .into_iter()
             .map(|(path, sha)| (path, blob_ref(&sha)))
             .collect::<Files>();
-        let mut rest = output.as_slice();
-        for (path, _) in entries {
-            let header_end = rest
+        let contents = self.read_blobs(
+            &entries
                 .iter()
-                .position(|b| *b == b'\n')
-                .context("bad cat-file output")?;
-            let header = std::str::from_utf8(&rest[..header_end])?;
-            let size: usize = header
-                .rsplit(' ')
-                .next()
-                .and_then(|size| size.parse().ok())
-                .context("bad cat-file output")?;
-            let start = header_end + 1;
-            files.insert(path, rest[start..start + size].to_vec());
-            rest = &rest[start + size + 1..];
-        }
+                .map(|(_, sha)| sha.clone())
+                .collect::<Vec<_>>(),
+        )?;
+        files.extend(entries.into_iter().map(|(path, _)| path).zip(contents));
         Ok(files)
     }
 
