@@ -115,6 +115,7 @@ pub struct Config {
     pub loader: LoaderName,
     pub loader_version: Option<String>,
     pub default_xmx: Option<String>,
+    pub zgc_threshold: Option<String>,
     pub auth_backend: Option<AuthProviderConfig>,
     pub order: Option<i64>,
     pub java_version: Option<u64>,

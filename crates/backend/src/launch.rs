@@ -361,10 +361,15 @@ fn build_launch_arguments(ctx: &LaunchBuildContext<'_>) -> Result<LaunchArgument
         .or_else(|| crate::parse_xmx_mb(metadata.get_default_xmx()))
         // TODO: move default XMX to a project-wide constant
         .unwrap_or(4096);
-    let mut java_args = gc_options(*jvm_gc_opts, java_version, effective_xmx_mb)
-        .iter()
-        .map(|arg| (*arg).to_string())
-        .collect::<Vec<_>>();
+    let mut java_args = gc_options(
+        *jvm_gc_opts,
+        java_version,
+        effective_xmx_mb,
+        crate::parse_xmx_mb(metadata.zgc_threshold.as_deref()),
+    )
+    .iter()
+    .map(|arg| (*arg).to_string())
+    .collect::<Vec<_>>();
     java_args.extend([
         "-Xms512M".to_string(),
         format!("-Xmx{effective_xmx_mb}M"),
@@ -475,12 +480,17 @@ fn zgc_options(java_version: u64) -> &'static [&'static str] {
     }
 }
 
-fn gc_options(choice: JvmGcOpts, java_version: u64, xmx_mb: u64) -> &'static [&'static str] {
+fn gc_options(
+    choice: JvmGcOpts,
+    java_version: u64,
+    xmx_mb: u64,
+    zgc_threshold_mb: Option<u64>,
+) -> &'static [&'static str] {
     match choice {
         JvmGcOpts::None => &[],
         JvmGcOpts::ZGC => zgc_options(java_version),
         JvmGcOpts::G1GC => G1GC_OPTIONS,
-        JvmGcOpts::Default => match get_default_gc(java_version, xmx_mb) {
+        JvmGcOpts::Default => match get_default_gc(java_version, xmx_mb, zgc_threshold_mb) {
             JvmGc::ZGC => zgc_options(java_version),
             JvmGc::G1GC => G1GC_OPTIONS,
         },

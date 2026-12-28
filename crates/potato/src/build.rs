@@ -323,6 +323,7 @@ pub async fn build(ctx: &mut Ctx, commit: &str) -> anyhow::Result<BuildOutput> {
         resource_sync: config.client.resource_sync,
         auth_backend: config.auth_backend.clone(),
         default_xmx: config.default_xmx.clone(),
+        zgc_threshold: config.zgc_threshold.clone(),
         extra_libraries: config.extra_libraries.clone(),
         java_version: config.java_version,
     };

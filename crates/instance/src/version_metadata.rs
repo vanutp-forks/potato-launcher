@@ -760,6 +760,7 @@ impl VersionMetadata {
             authlib_injector: default_authlib_injector_library(),
             java_runtimes: vec![],
             default_xmx: None,
+            zgc_threshold: None,
             versions: vec![self],
             overrides_applied: false,
         }
