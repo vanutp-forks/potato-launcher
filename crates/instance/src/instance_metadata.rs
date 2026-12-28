@@ -235,6 +235,9 @@ pub struct InstanceMetadata {
     /// e.g. "8192M"
     pub default_xmx: Option<String>,
 
+    /// `-Xmx` from which ZGC is the default GC, same format as `default_xmx`
+    pub zgc_threshold: Option<String>,
+
     // used minecraft versions (client.json) ordered from parent to child
     // e.g. ["1.21.11", "fabric-loader-0.18.4-1.21.11"] since fabric-loader-0.18.4-1.21.11 inherits from 1.21.11
     #[serde(default)]
@@ -816,6 +819,7 @@ mod tests {
             authlib_injector: crate::authlib::default_authlib_injector_library(),
             java_runtimes: Vec::new(),
             default_xmx: None,
+            zgc_threshold: None,
             versions: Vec::new(),
             overrides_applied: true,
         }

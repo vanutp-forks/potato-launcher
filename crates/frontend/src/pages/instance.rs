@@ -385,8 +385,12 @@ impl InstancesPage {
             gc_choices.push(JvmGcOpts::ZGC);
         }
         gc_choices.extend([JvmGcOpts::G1GC, JvmGcOpts::None]);
-        let default_gc =
-            get_default_gc(java_version, instance.effective_xmx_mb.unwrap_or(4096)).to_string();
+        let default_gc = get_default_gc(
+            java_version,
+            instance.effective_xmx_mb.unwrap_or(4096),
+            instance.zgc_threshold_mb,
+        )
+        .to_string();
         let gc_labels = gc_choices
             .iter()
             .map(|choice| match choice {

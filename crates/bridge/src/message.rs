@@ -182,6 +182,7 @@ pub struct InstanceView {
     pub orphaned: bool,
     pub auth_provider: Option<AuthProviderConfig>,
     pub default_xmx_mb: Option<u64>,
+    pub zgc_threshold_mb: Option<u64>,
     pub selected_account: Option<AccountKey>,
     pub account_override: Option<AccountKey>,
     pub has_required_account: bool,

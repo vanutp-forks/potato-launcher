@@ -567,6 +567,7 @@ impl BackendState {
                         display_name: metadata.display_name.clone(),
                         auth_provider: metadata.auth_backend.clone(),
                         default_xmx_mb: parse_xmx_mb(metadata.default_xmx.as_deref()),
+                        zgc_threshold_mb: parse_xmx_mb(metadata.zgc_threshold.as_deref()),
                         required_java_version: Some(metadata.get_java_version()),
                         minecraft_version: metadata.minecraft_version(),
                         loader: metadata.loader_name(),

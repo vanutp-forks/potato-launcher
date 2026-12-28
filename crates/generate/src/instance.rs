@@ -477,6 +477,7 @@ pub struct InstanceSpec {
 
     pub auth_backend: Option<AuthProviderConfig>,
     pub default_xmx: Option<String>,
+    pub zgc_threshold: Option<String>,
 
     #[serde(default)]
     pub extra_libraries: Vec<ExtraLibrary>,
@@ -858,6 +859,7 @@ impl InstanceGenerator {
                 authlib_injector,
                 java_runtimes: vec![],
                 default_xmx: self.spec.default_xmx,
+                zgc_threshold: self.spec.zgc_threshold,
                 versions: metadata,
                 overrides_applied: true,
             },

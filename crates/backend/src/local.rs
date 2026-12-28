@@ -147,6 +147,7 @@ async fn create_local_instance_inner(request: CreateLocalRequest) -> anyhow::Res
             resource_sync: ResourceSyncMode::default(),
             auth_backend: None,
             default_xmx: None,
+            zgc_threshold: None,
             extra_libraries: vec![],
             java_version: None,
         },
