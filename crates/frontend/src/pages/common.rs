@@ -156,7 +156,7 @@ pub fn game_label(instance: &InstanceView) -> Option<String> {
 
 pub fn status_label(instance: &InstanceView) -> String {
     let label = match &instance.status {
-        InstanceLiveStatus::NotInstalled => t::instances::status_available().to_string(),
+        InstanceLiveStatus::NotInstalled => t::instances::status_not_installed().to_string(),
         InstanceLiveStatus::Installed => t::instances::status_installed().to_string(),
         InstanceLiveStatus::Outdated => t::instances::status_outdated().to_string(),
         InstanceLiveStatus::OutdatedOffline => t::instances::status_outdated_offline().to_string(),
@@ -205,7 +205,9 @@ pub enum StatusTone {
 
 /// `None` for the resting state, which needs no badge.
 pub fn status_tone(instance: &InstanceView) -> Option<StatusTone> {
-    if instance.launch_blocked_reason.is_some() {
+    if instance.launch_blocked_reason.is_some()
+        && !matches!(instance.status, InstanceLiveStatus::NotInstalled)
+    {
         return Some(StatusTone::Warning);
     }
     match &instance.status {

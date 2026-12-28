@@ -110,21 +110,17 @@ ru = "Убрать"
 en = "Add account"
 ru = "Добавить аккаунт"
 
-[instances.add_account_card]
-en = "Add account"
-ru = "Добавить аккаунт"
-
-[instances.no_account_selected]
-en = "No account selected"
-ru = "Аккаунт не выбран"
+[instances.no_account]
+en = "No account"
+ru = "Нет аккаунта"
 
 [instances.any_provider]
 en = "Any provider"
 ru = "Любой провайдер"
 
-[instances.status_available]
-en = "Available"
-ru = "Доступен"
+[instances.status_not_installed]
+en = "Not installed"
+ru = "Не установлен"
 
 [instances.status_installed]
 en = "Installed"

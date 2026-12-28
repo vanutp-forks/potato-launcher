@@ -400,7 +400,6 @@ pub mod instances {
     pub fn get(key: &str) -> Option<&'static str> {
         match key {
             "add_account" => Some(add_account()),
-            "add_account_card" => Some(add_account_card()),
             "any_provider" => Some(any_provider()),
             "choose_account" => Some(choose_account()),
             "copy_path" => Some(copy_path()),
@@ -433,7 +432,7 @@ pub mod instances {
             "logs" => Some(logs()),
             "maintenance" => Some(maintenance()),
             "needs_launcher_update" => Some(needs_launcher_update()),
-            "no_account_selected" => Some(no_account_selected()),
+            "no_account" => Some(no_account()),
             "no_instances_hint" => Some(no_instances_hint()),
             "no_instances_yet" => Some(no_instances_yet()),
             "open_instance_folder" => Some(open_instance_folder()),
@@ -447,11 +446,11 @@ pub mod instances {
             "remove" => Some(remove()),
             "resync" => Some(resync()),
             "resync_desc" => Some(resync_desc()),
-            "status_available" => Some(status_available()),
             "status_failed" => Some(status_failed()),
             "status_installed" => Some(status_installed()),
             "status_launch_failed" => Some(status_launch_failed()),
             "status_needs_launcher_update" => Some(status_needs_launcher_update()),
+            "status_not_installed" => Some(status_not_installed()),
             "status_orphaned" => Some(status_orphaned()),
             "status_outdated" => Some(status_outdated()),
             "status_outdated_offline" => Some(status_outdated_offline()),
@@ -467,12 +466,6 @@ pub mod instances {
         }
     }
     pub fn add_account() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Добавить аккаунт",
-            _ => "Add account",
-        }
-    }
-    pub fn add_account_card() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Добавить аккаунт",
             _ => "Add account",
@@ -684,10 +677,10 @@ pub mod instances {
             _ => "Update the launcher to install this instance",
         }
     }
-    pub fn no_account_selected() -> &'static str {
+    pub fn no_account() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Аккаунт не выбран",
-            _ => "No account selected",
+            1 => "Нет аккаунта",
+            _ => "No account",
         }
     }
     pub fn no_instances_hint() -> &'static str {
@@ -776,12 +769,6 @@ pub mod instances {
             _ => "Download missing or changed files.",
         }
     }
-    pub fn status_available() -> &'static str {
-        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => "Доступен",
-            _ => "Available",
-        }
-    }
     pub fn status_failed() -> &'static str {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => "Ошибка",
@@ -810,6 +797,12 @@ pub mod instances {
         match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
             1 => format!("{status}, нет аккаунта"),
             _ => format!("{status}, no account"),
+        }
+    }
+    pub fn status_not_installed() -> &'static str {
+        match crate::LANG.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => "Не установлен",
+            _ => "Not installed",
         }
     }
     pub fn status_orphaned() -> &'static str {

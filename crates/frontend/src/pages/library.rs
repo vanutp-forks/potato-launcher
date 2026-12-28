@@ -415,29 +415,30 @@ fn account_line(instance: &InstanceView, cx: &App) -> gpui_kit::Div {
         .as_ref()
         .filter(|_| !blocked)
         .map(|username| username.to_string());
-    let name = if blocked {
-        t::instances::add_account_card().to_string()
-    } else {
-        username
-            .clone()
-            .unwrap_or_else(|| t::instances::no_account_selected().to_string())
-    };
+    let name = username
+        .clone()
+        .unwrap_or_else(|| t::instances::no_account().to_string());
     let provider = instance
         .effective_auth_provider
         .as_ref()
         .or(instance.auth_provider.as_ref())
         .map(provider_type_label)
         .unwrap_or_else(|| t::instances::any_provider().to_string());
+    let provider = if instance.account_override.is_some() {
+        format!(" {provider} · {}", t::instances::override_short())
+    } else {
+        format!(" {provider}")
+    };
 
     h_flex()
         .min_w_0()
-        .gap_2()
         .items_center()
         .text_xs()
         .map(|this| match &username {
-            Some(username) => this.child(super::common::avatar(username).xsmall()),
+            Some(username) => this.child(super::common::avatar(username).xsmall().mr_2()),
             None => this.child(
                 div()
+                    .mr_2()
                     .size_5()
                     .flex()
                     .items_center()
@@ -457,22 +458,14 @@ fn account_line(instance: &InstanceView, cx: &App) -> gpui_kit::Div {
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .text_ellipsis()
-                .text_color(if blocked {
-                    cx.theme().warning
-                } else {
-                    cx.theme().foreground
-                })
+                .text_color(cx.theme().foreground)
                 .child(name),
         )
         .child(
             div()
                 .flex_none()
                 .text_color(cx.theme().muted_foreground)
-                .child(if instance.account_override.is_some() {
-                    format!("{provider} · {}", t::instances::override_short())
-                } else {
-                    provider
-                }),
+                .child(provider),
         )
 }
 
