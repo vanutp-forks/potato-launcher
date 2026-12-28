@@ -188,7 +188,7 @@ fn decode(rel: &str) -> String {
 }
 
 pub async fn build(ctx: &mut Ctx, commit: &str) -> anyhow::Result<BuildOutput> {
-    let tree = ctx.git.read_tree(commit)?;
+    let tree = ctx.git.read_tree_resolved(commit)?;
     let config_content = tree
         .get(CONFIG_FILE)
         .context("potato.toml isn't committed")?;

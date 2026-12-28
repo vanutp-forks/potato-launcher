@@ -863,6 +863,51 @@ async fn managed_files_work_with_git_lfs() {
     assert_eq!(read(&in_prism), "three");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn builds_read_symlinks_as_their_targets() {
+    use std::os::unix::fs::symlink;
+    if !has_lfs() {
+        return;
+    }
+    let mut s = Setup::new();
+    git(&s.repo, &["lfs", "install", "--local"]);
+    write(
+        &s.repo.join(".gitattributes"),
+        "*.jar filter=lfs diff=lfs merge=lfs -text\n",
+    );
+    write(&s.repo.join("shared/b.txt"), "b");
+    write(&s.repo.join("shared/dir/c.txt"), "c");
+    write(&s.repo.join("shared/jei.jar"), "jei");
+    std::fs::create_dir_all(s.repo.join("config")).unwrap();
+    std::fs::create_dir_all(s.repo.join("mods")).unwrap();
+    symlink("../shared/b.txt", s.repo.join("config/b.txt")).unwrap();
+    symlink("../shared/dir", s.repo.join("config/dir")).unwrap();
+    symlink("dir/c.txt", s.repo.join("config/chain.txt")).unwrap();
+    symlink("../shared/jei.jar", s.repo.join("mods/jei.jar")).unwrap();
+    s.commit("links");
+
+    let tree = s.ctx.git.read_tree_resolved("HEAD").unwrap();
+    assert_eq!(tree["config/b.txt"], b"b");
+    assert_eq!(tree["config/dir/c.txt"], b"c");
+    assert_eq!(tree["config/chain.txt"], b"c");
+    let blob = crate::git::as_blob_ref(&tree["mods/jei.jar"]).unwrap();
+    let (_, cached) = s.ctx.committed(blob, "mods/jei.jar").await.unwrap();
+    assert_eq!(read(&cached), "jei");
+
+    symlink("/etc/hosts", s.repo.join("config/abs")).unwrap();
+    s.commit("absolute");
+    let err = s.ctx.git.read_tree_resolved("HEAD").unwrap_err();
+    assert!(err.to_string().contains("outside the repo"), "{err}");
+
+    std::fs::remove_file(s.repo.join("config/abs")).unwrap();
+    symlink("loop2", s.repo.join("config/loop1")).unwrap();
+    symlink("loop1", s.repo.join("config/loop2")).unwrap();
+    s.commit("loop");
+    let err = s.ctx.git.read_tree_resolved("HEAD").unwrap_err();
+    assert!(err.to_string().contains("levels of symlinks"), "{err}");
+}
+
 async fn jar(name: &str, content: &str) -> Vec<u8> {
     use async_zip::{Compression, ZipEntryBuilder, base::write::ZipFileWriter};
     let mut writer = ZipFileWriter::new(Vec::<u8>::new());
