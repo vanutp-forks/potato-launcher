@@ -112,9 +112,9 @@ fn line_starts(text: &str, base: usize, first_row: bool) -> Vec<usize> {
         .collect()
 }
 
-fn fold_ranges(kinds: &[LineKind]) -> Vec<FoldRange> {
+fn fold_ranges(kinds: &[LineKind], from_row: usize) -> Vec<FoldRange> {
     let mut folds = Vec::new();
-    let mut row = 1;
+    let mut row = from_row.max(1);
     while row < kinds.len() {
         if kinds[row].trace && !kinds[row - 1].trace {
             let start = row - 1;
@@ -341,6 +341,7 @@ struct Loaded {
     offset: u64,
     kinds: Vec<LineKind>,
     starts: Vec<usize>,
+    folds: Vec<FoldRange>,
 }
 
 fn tail_start(bytes: &[u8], max: usize) -> usize {
@@ -446,12 +447,14 @@ fn read_log(path: &Path) -> Option<Loaded> {
             line_starts(&text, 0, true),
         )
     };
+    let folds = fold_ranges(&kinds, 1);
     Some(Loaded {
         text,
         partial,
         offset,
         kinds,
         starts,
+        folds,
     })
 }
 
@@ -674,12 +677,13 @@ impl LogView {
                     offset: 0,
                     kinds: Vec::new(),
                     starts: Vec::new(),
+                    folds: Vec::new(),
                 });
                 this.offset = loaded.offset;
                 this.partial = loaded.partial;
                 *this.kinds.borrow_mut() = loaded.kinds;
                 *this.starts.borrow_mut() = loaded.starts;
-                this.update_folds();
+                *this.folds.borrow_mut() = loaded.folds;
                 let folds = this.folds.borrow().clone();
                 let collapse = this.collapse;
                 this.editor.update(cx, |state, cx| {
@@ -697,8 +701,13 @@ impl LogView {
         cx.notify();
     }
 
-    fn update_folds(&self) {
-        *self.folds.borrow_mut() = fold_ranges(&self.kinds.borrow());
+    fn update_folds(&self, changed_row: usize) {
+        let kinds = self.kinds.borrow();
+        let mut folds = self.folds.borrow_mut();
+        let keep = folds.partition_point(|fold| fold.end_line + 2 < changed_row);
+        folds.truncate(keep);
+        let resume = folds.last().map_or(1, |fold| fold.end_line + 1);
+        folds.extend(fold_ranges(&kinds, resume));
     }
 
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -763,7 +772,7 @@ impl LogView {
             let kept = last_lines(&all, MAX_LINES).to_string();
             *self.kinds.borrow_mut() = classify_lines(kept.split('\n'), None);
             *self.starts.borrow_mut() = line_starts(&kept, 0, true);
-            self.update_folds();
+            *self.folds.borrow_mut() = fold_ranges(&self.kinds.borrow(), 1);
             let folds = self.folds.borrow().clone();
             let collapse = self.collapse;
             self.editor.update(cx, |state, cx| {
@@ -793,7 +802,8 @@ impl LogView {
             self.kinds.borrow_mut().pop();
             self.starts.borrow_mut().pop();
         }
-        let continues = replace_start.is_none() && !self.kinds.borrow().is_empty();
+        let changed_row = self.kinds.borrow().len();
+        let continues = replace_start.is_none() && changed_row > 0;
         let prev = self.kinds.borrow().last().copied();
         let added = classify_lines(lines.split('\n'), prev);
         let text = if continues {
@@ -806,7 +816,7 @@ impl LogView {
         self.starts
             .borrow_mut()
             .extend(line_starts(&text, edit_start, !continues));
-        self.update_folds();
+        self.update_folds(changed_row);
         let folds = self.folds.borrow().clone();
         let collapse = self.collapse;
         self.editor.update(cx, |state, cx| {
