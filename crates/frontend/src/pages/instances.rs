@@ -320,6 +320,7 @@ impl InstancesPage {
             self.log_view = None;
             self.sync_instance_inputs(true, window, cx);
         }
+        self.sync_log_view(window, cx);
         cx.notify();
     }
 
@@ -341,8 +342,16 @@ impl InstancesPage {
         cx: &mut Context<Self>,
     ) {
         self.instance_tab = tab;
-        if tab == InstanceTab::Logs
-            && self.log_view.is_none()
+        self.sync_log_view(window, cx);
+        cx.notify();
+    }
+
+    fn sync_log_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.instance_tab != InstanceTab::Logs || !matches!(self.route, Route::Instance(_)) {
+            self.log_view = None;
+            return;
+        }
+        if self.log_view.is_none()
             && let Some(instance) = self
                 .selected_instance()
                 .cloned()
@@ -355,7 +364,6 @@ impl InstancesPage {
             self.log_view =
                 Some(cx.new(|cx| LogView::new(path, game_dir, sender, settings, window, cx)));
         }
-        cx.notify();
     }
 
     fn sync_instance_inputs(&mut self, opened: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -923,6 +931,7 @@ impl Render for InstancesPage {
             && !instances.iter().any(|instance| &instance.handle == handle)
         {
             self.route = Route::Library;
+            self.log_view = None;
         }
         if let LibraryFilter::Backend(url) = &self.filter
             && !self
