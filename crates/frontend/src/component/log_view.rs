@@ -458,6 +458,65 @@ fn read_log(path: &Path) -> Option<Loaded> {
     })
 }
 
+enum PollResult {
+    Reload,
+    Read {
+        offset: u64,
+        partial: Vec<u8>,
+        lines: Option<(String, Vec<LineKind>)>,
+    },
+}
+
+fn poll_file(
+    path: &Path,
+    offset: u64,
+    mut partial: Vec<u8>,
+    missing: bool,
+    prev: Option<LineKind>,
+) -> PollResult {
+    let unchanged = |partial: Vec<u8>| PollResult::Read {
+        offset,
+        partial,
+        lines: None,
+    };
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return unchanged(partial);
+    };
+    let Ok(len) = file.metadata().map(|meta| meta.len()) else {
+        return unchanged(partial);
+    };
+    if len < offset || (missing && len > 0) {
+        return PollResult::Reload;
+    }
+    if len == offset {
+        return unchanged(partial);
+    }
+    let prev_partial_size = partial.len();
+    if file.seek(SeekFrom::Start(offset)).is_err() || file.read_to_end(&mut partial).is_err() {
+        partial.truncate(prev_partial_size);
+        return unchanged(partial);
+    }
+    let offset = offset + (partial.len() - prev_partial_size) as u64;
+    let line_end = partial
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1);
+    let new_partial = partial.split_off(line_end);
+    let mut full_lines = partial;
+    if new_partial.is_empty() {
+        full_lines.pop();
+    } else {
+        full_lines.extend_from_slice(&new_partial);
+    }
+    let text = decode(full_lines);
+    let kinds = classify_lines(text.split('\n'), prev);
+    PollResult::Read {
+        offset,
+        partial: new_partial,
+        lines: Some((text, kinds)),
+    }
+}
+
 pub struct LogView {
     live_path: PathBuf,
     source: PathBuf,
@@ -473,6 +532,7 @@ pub struct LogView {
     partial: Vec<u8>,
     missing: bool,
     loading: bool,
+    reading: bool,
     keep_updating: bool,
     wrap: bool,
     collapse: bool,
@@ -480,6 +540,7 @@ pub struct LogView {
     settings: Entity<LauncherSettingsEntries>,
     _poll: Task<()>,
     _load: Option<Task<()>>,
+    _read: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -625,6 +686,7 @@ impl LogView {
             partial: Vec::new(),
             missing: false,
             loading: false,
+            reading: false,
             keep_updating: options.keep_updating,
             wrap: options.wrap,
             collapse: options.collapse,
@@ -632,6 +694,7 @@ impl LogView {
             settings,
             _poll: poll,
             _load: None,
+            _read: None,
             _subscriptions: subscriptions,
         };
         view.load(window, cx);
@@ -659,6 +722,7 @@ impl LogView {
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let path = self.source.clone();
         self.loading = true;
+        self.cancel_read();
         let task = cx.background_executor().spawn(async move {
             let loaded = read_log(&path);
             (path, loaded)
@@ -710,49 +774,57 @@ impl LogView {
         folds.extend(fold_ranges(&kinds, resume));
     }
 
+    fn cancel_read(&mut self) {
+        self.reading = false;
+        self._read = None;
+    }
+
     fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.loading || !self.keep_updating || is_gz(&self.source) {
+        if self.loading || self.reading || !self.keep_updating || is_gz(&self.source) {
             return;
         }
-        let Ok(mut file) = std::fs::File::open(&self.source) else {
-            return;
+        self.reading = true;
+        let path = self.source.clone();
+        let offset = self.offset;
+        let missing = self.missing;
+        let partial = std::mem::take(&mut self.partial);
+        let replace_last = !partial.is_empty();
+        let prev = {
+            let kinds = self.kinds.borrow();
+            kinds
+                .len()
+                .checked_sub(1 + usize::from(replace_last))
+                .map(|index| kinds[index])
         };
-        let Ok(len) = file.metadata().map(|meta| meta.len()) else {
-            return;
-        };
-        if len < self.offset || (self.missing && len > 0) {
-            self.load(window, cx);
-            return;
-        }
-        if len == self.offset {
-            return;
-        }
-        let prev_partial_size = self.partial.len();
-        if file.seek(SeekFrom::Start(self.offset)).is_err()
-            || file.read_to_end(&mut self.partial).is_err()
-        {
-            self.partial.truncate(prev_partial_size);
-            return;
-        }
-        self.offset += (self.partial.len() - prev_partial_size) as u64;
-        let line_end = self
-            .partial
-            .iter()
-            .rposition(|byte| *byte == b'\n')
-            .map_or(0, |index| index + 1);
-        let new_partial = self.partial.split_off(line_end);
-        let mut full_lines = std::mem::replace(&mut self.partial, new_partial);
-        if self.partial.is_empty() {
-            full_lines.pop();
-        } else {
-            full_lines.extend_from_slice(&self.partial);
-        }
-        self.append(decode(full_lines), prev_partial_size > 0, window, cx);
+        let task = cx
+            .background_executor()
+            .spawn(async move { poll_file(&path, offset, partial, missing, prev) });
+        self._read = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = task.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.reading = false;
+                match result {
+                    PollResult::Reload => this.load(window, cx),
+                    PollResult::Read {
+                        offset,
+                        partial,
+                        lines,
+                    } => {
+                        this.offset = offset;
+                        this.partial = partial;
+                        if let Some((text, kinds)) = lines {
+                            this.append(text, kinds, replace_last, window, cx);
+                        }
+                    }
+                }
+            });
+        }));
     }
 
     fn append(
         &mut self,
         lines: String,
+        added: Vec<LineKind>,
         replace_last: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -804,8 +876,6 @@ impl LogView {
         }
         let changed_row = self.kinds.borrow().len();
         let continues = replace_start.is_none() && changed_row > 0;
-        let prev = self.kinds.borrow().last().copied();
-        let added = classify_lines(lines.split('\n'), prev);
         let text = if continues {
             format!("\n{lines}")
         } else {
@@ -862,6 +932,7 @@ impl LogView {
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.cancel_read();
         self.partial.clear();
         self.kinds.borrow_mut().clear();
         self.starts.borrow_mut().clear();
