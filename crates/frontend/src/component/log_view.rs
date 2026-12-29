@@ -594,7 +594,6 @@ impl LogView {
                 .folding(true);
             state.set_scroll_beyond_last_line(Some(0), window, cx);
             state.set_highlighter_factory(factory, cx);
-            state.set_readonly(true, cx);
             state.set_fold_placeholder_renderer(
                 Some(Rc::new(move |line| {
                     let hidden = placeholder_folds
@@ -1119,7 +1118,7 @@ impl Render for LogView {
                     .flex_1()
                     .min_h_0()
                     .relative()
-                    .child(Editor::new(&self.editor).h(relative(1.)))
+                    .child(Editor::new(&self.editor).readonly(true).h(relative(1.)))
                     .when(empty && !self.loading, |this| {
                         this.child(
                             div()
