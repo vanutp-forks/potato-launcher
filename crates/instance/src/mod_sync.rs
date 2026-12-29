@@ -87,11 +87,25 @@ pub enum ModSyncError {
     OptionalModMissingFilename(String),
 }
 
+fn should_run(settings: &ModSyncSettings, params: &InstallParams) -> bool {
+    params.force_overwrite
+        || match settings.mode {
+            ModSyncMode::Delta => params.cause == InstallCause::Update,
+            ModSyncMode::Mirror | ModSyncMode::MirrorFast => true,
+        }
+}
+
 pub async fn build_mod_sync_plan(
     new_entries: &[ModEntry],
     settings: &ModSyncSettings,
     params: &InstallParams,
 ) -> Result<ModSyncPlan, ModSyncError> {
+    if !should_run(settings, params) {
+        return Ok(ModSyncPlan {
+            tasks: TaskSet::default(),
+            warnings: Vec::new(),
+        });
+    }
     let new_entries = new_entries
         .iter()
         .filter(|entry| entry.applies_to_current_os())
@@ -152,10 +166,6 @@ impl<'a> ModSyncPlanner<'a> {
     }
 
     fn build(mut self) -> Result<ModSyncPlan, ModSyncError> {
-        if !self.should_run() {
-            return Ok(self.finish());
-        }
-
         if self.settings.mode == ModSyncMode::Delta && !self.params.force_overwrite {
             self.plan_delta()?;
         } else {
@@ -171,14 +181,6 @@ impl<'a> ModSyncPlanner<'a> {
             tasks: self.tasks,
             warnings: self.warnings,
         }
-    }
-
-    fn should_run(&self) -> bool {
-        self.params.force_overwrite
-            || match self.settings.mode {
-                ModSyncMode::Delta => self.params.cause == InstallCause::Update,
-                ModSyncMode::Mirror | ModSyncMode::MirrorFast => true,
-            }
     }
 
     fn plan_delta(&mut self) -> Result<(), ModSyncError> {
