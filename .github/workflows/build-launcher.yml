@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - master
+      - slopik
     tags:
       - "v*"
     paths-ignore:
