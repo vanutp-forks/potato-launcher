@@ -268,30 +268,24 @@ fn file_entry(path: PathBuf) -> LogFile {
     }
 }
 
-fn newest_first(paths: &mut [PathBuf]) {
-    let modified = |path: &PathBuf| {
-        std::fs::metadata(path)
-            .and_then(|meta| meta.modified())
-            .unwrap_or(SystemTime::UNIX_EPOCH)
-    };
-    paths.sort_by_key(|path| std::cmp::Reverse(modified(path)));
-}
-
-fn files_in(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+fn files_in(dir: &Path, keep: impl Fn(&str) -> bool) -> Vec<(PathBuf, SystemTime)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| path.is_file())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(&keep)
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name().to_str().is_some_and(&keep))
+        .filter_map(|entry| {
+            let meta = entry.metadata().ok().filter(|meta| meta.is_file())?;
+            let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+            Some((entry.path(), modified))
         })
-        .collect();
-    newest_first(&mut paths);
-    paths
+        .collect()
+}
+
+fn newest_first(mut files: Vec<(PathBuf, SystemTime)>) -> Vec<PathBuf> {
+    files.sort_by_key(|(_, modified)| std::cmp::Reverse(*modified));
+    files.into_iter().map(|(path, _)| path).collect()
 }
 
 fn list_files(live_path: &Path, game_dir: &Path) -> Vec<SearchableGroup<LogFile>> {
@@ -302,9 +296,9 @@ fn list_files(live_path: &Path, game_dir: &Path) -> Vec<SearchableGroup<LogFile>
         }),
     ];
 
-    let mut game = files_in(&game_dir.join("logs"), |name| {
+    let mut game = newest_first(files_in(&game_dir.join("logs"), |name| {
         name.ends_with(".log") || name.ends_with(".log.gz")
-    });
+    }));
     if let Some(latest) = game.iter().position(|path| path.ends_with("latest.log")) {
         let latest = game.remove(latest);
         game.insert(0, latest);
@@ -321,7 +315,7 @@ fn list_files(live_path: &Path, game_dir: &Path) -> Vec<SearchableGroup<LogFile>
     crashes.extend(files_in(game_dir, |name| {
         name.starts_with("hs_err_pid") && name.ends_with(".log")
     }));
-    newest_first(&mut crashes);
+    let crashes = newest_first(crashes);
     if !crashes.is_empty() {
         groups.push(
             SearchableGroup::new(t::logs::group_crashes())
@@ -464,7 +458,6 @@ fn read_log(path: &Path) -> Option<Loaded> {
 
 pub struct LogView {
     live_path: PathBuf,
-    game_dir: PathBuf,
     source: PathBuf,
     files: Entity<SelectState<FileList>>,
     file_paths: Vec<PathBuf>,
@@ -584,6 +577,7 @@ impl LogView {
             },
         )];
 
+        let list_paths = (live_path.clone(), game_dir);
         let poll = cx.spawn_in(window, async move |this, cx| {
             let mut tick = 0u32;
             loop {
@@ -591,11 +585,19 @@ impl LogView {
                     .timer(Duration::from_millis(500))
                     .await;
                 tick = tick.wrapping_add(1);
-                let refresh = tick.is_multiple_of(LIST_REFRESH_TICKS);
+                let groups = if tick.is_multiple_of(LIST_REFRESH_TICKS) {
+                    let (live_path, game_dir) = list_paths.clone();
+                    let task = cx
+                        .background_executor()
+                        .spawn(async move { list_files(&live_path, &game_dir) });
+                    Some(task.await)
+                } else {
+                    None
+                };
                 if this
                     .update_in(cx, |this, window, cx| {
-                        if refresh {
-                            this.refresh_files(window, cx);
+                        if let Some(groups) = groups {
+                            this.refresh_files(groups, window, cx);
                         }
                         this.poll(window, cx);
                     })
@@ -609,7 +611,6 @@ impl LogView {
         let mut view = Self {
             source: live_path.clone(),
             live_path,
-            game_dir,
             files,
             file_paths,
             editor,
@@ -634,8 +635,12 @@ impl LogView {
         view
     }
 
-    fn refresh_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let groups = list_files(&self.live_path, &self.game_dir);
+    fn refresh_files(
+        &mut self,
+        groups: Vec<SearchableGroup<LogFile>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let paths = file_paths(&groups);
         if paths == self.file_paths {
             return;
