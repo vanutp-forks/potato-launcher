@@ -31,6 +31,7 @@ use launcher_i18n as t;
 use crate::entity::settings::LauncherSettingsEntries;
 
 const MAX_LINES: usize = 50_000;
+const MAX_TAIL_BYTES: u64 = 16 * 1024 * 1024;
 const LOG_LANGUAGE: &str = "potato-log";
 const LIST_REFRESH_TICKS: u32 = 10;
 const SCROLL_TO_END: f64 = -1e9;
@@ -342,50 +343,107 @@ fn is_gz(path: &Path) -> bool {
 
 struct Loaded {
     text: String,
-    partial: String,
+    partial: Vec<u8>,
     offset: u64,
     kinds: Vec<LineKind>,
     starts: Vec<usize>,
 }
 
+fn tail_start(bytes: &[u8], max: usize) -> usize {
+    bytes
+        .iter()
+        .enumerate()
+        .rev()
+        .filter(|(_, byte)| **byte == b'\n')
+        .nth(max - 1)
+        .map_or(0, |(index, _)| index + 1)
+}
+
 fn last_lines(text: &str, max: usize) -> &str {
-    let mut count = 0;
-    for (index, byte) in text.bytes().enumerate().rev().skip(1) {
-        if byte == b'\n' {
-            count += 1;
-            if count == max {
-                return &text[index + 1..];
-            }
-        }
+    &text[tail_start(text.as_bytes(), max)..]
+}
+
+fn get_skip_to_byte(bytes: &[u8], start: usize) -> usize {
+    if bytes[start] == b'\r' {
+        return start + 1;
     }
-    text
+    if bytes.get(start + 1) != Some(&b'[') {
+        return start;
+    }
+    let mut end = start + 2;
+    while bytes
+        .get(end)
+        .is_some_and(|byte| (0x20..=0x3f).contains(byte))
+    {
+        end += 1;
+    }
+    if bytes
+        .get(end)
+        .is_some_and(|byte| (0x40..=0x7e).contains(byte))
+    {
+        end + 1
+    } else {
+        start
+    }
+}
+
+fn decode(mut bytes: Vec<u8>) -> String {
+    let mut read_pos = 0;
+    let mut write_pos = 0;
+    let mut search_pos = 0;
+    while let Some(found_delta) = bytes[search_pos..]
+        .iter()
+        .position(|byte| matches!(byte, 0x1b | b'\r'))
+    {
+        let curr_pos = search_pos + found_delta;
+        let new_pos = get_skip_to_byte(&bytes, curr_pos);
+        if new_pos > curr_pos {
+            bytes.copy_within(read_pos..curr_pos, write_pos);
+            write_pos += curr_pos - read_pos;
+            read_pos = new_pos;
+        }
+        search_pos = new_pos.max(curr_pos + 1);
+    }
+    let len = bytes.len();
+    bytes.copy_within(read_pos..len, write_pos);
+    bytes.truncate(write_pos + len - read_pos);
+    String::from_utf8(bytes)
+        .unwrap_or_else(|err| String::from_utf8_lossy(err.as_bytes()).into_owned())
 }
 
 fn read_log(path: &Path) -> Option<Loaded> {
     let mut bytes = Vec::new();
     let mut file = std::fs::File::open(path).ok()?;
-    file.read_to_end(&mut bytes).ok()?;
-    let offset = bytes.len() as u64;
-    let mut text = if is_gz(path) {
-        let mut decoded = String::new();
+    let (offset, partial) = if is_gz(path) {
+        file.read_to_end(&mut bytes).ok()?;
+        let offset = bytes.len() as u64;
+        let mut decoded = Vec::new();
         flate2::read::GzDecoder::new(bytes.as_slice())
-            .read_to_string(&mut decoded)
+            .read_to_end(&mut decoded)
             .ok()?;
-        decoded
+        bytes = decoded;
+        (offset, Vec::new())
     } else {
-        String::from_utf8_lossy(&bytes).into_owned()
-    };
-    text = text.replace("\r\n", "\n");
-    let partial = if is_gz(path) || text.ends_with('\n') {
-        String::new()
-    } else {
-        match text.rfind('\n') {
-            Some(index) => text.split_off(index + 1),
-            None => std::mem::take(&mut text),
+        let start = file.metadata().ok()?.len().saturating_sub(MAX_TAIL_BYTES);
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_to_end(&mut bytes).ok()?;
+        let offset = start + bytes.len() as u64;
+        if start > 0
+            && let Some(newline) = bytes.iter().position(|byte| *byte == b'\n')
+        {
+            bytes.drain(..=newline);
         }
+        let end = bytes
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |index| index + 1);
+        (offset, bytes[end..].to_vec())
     };
-    let text = last_lines(&text, MAX_LINES);
-    let text = text.strip_suffix('\n').unwrap_or(text).to_string();
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    }
+    bytes.drain(..tail_start(&bytes, MAX_LINES));
+    let text = decode(bytes);
     let (kinds, starts) = if text.is_empty() {
         (Vec::new(), Vec::new())
     } else {
@@ -415,7 +473,8 @@ pub struct LogView {
     folds: Rc<RefCell<Vec<FoldRange>>>,
     colored: Rc<Cell<bool>>,
     offset: u64,
-    partial: String,
+    /// partially read last line (bytes after last \n)
+    partial: Vec<u8>,
     missing: bool,
     loading: bool,
     keep_updating: bool,
@@ -559,7 +618,7 @@ impl LogView {
             folds,
             colored,
             offset: 0,
-            partial: String::new(),
+            partial: Vec::new(),
             missing: false,
             loading: false,
             keep_updating: options.keep_updating,
@@ -606,7 +665,7 @@ impl LogView {
                 this.missing = loaded.is_none();
                 let loaded = loaded.unwrap_or(Loaded {
                     text: String::new(),
-                    partial: String::new(),
+                    partial: Vec::new(),
                     offset: 0,
                     kinds: Vec::new(),
                     starts: Vec::new(),
@@ -654,29 +713,47 @@ impl LogView {
         if len == self.offset {
             return;
         }
-        let mut chunk = Vec::new();
-        if file.seek(SeekFrom::Start(self.offset)).is_err() || file.read_to_end(&mut chunk).is_err()
+        let prev_partial_size = self.partial.len();
+        if file.seek(SeekFrom::Start(self.offset)).is_err()
+            || file.read_to_end(&mut self.partial).is_err()
         {
+            self.partial.truncate(prev_partial_size);
             return;
         }
-        self.offset += chunk.len() as u64;
-        self.partial
-            .push_str(&String::from_utf8_lossy(&chunk).replace("\r\n", "\n"));
-        let Some(newline) = self.partial.rfind('\n') else {
-            return;
-        };
-        let rest = self.partial.split_off(newline + 1);
-        let added = std::mem::replace(&mut self.partial, rest);
-        self.append(added, window, cx);
+        self.offset += (self.partial.len() - prev_partial_size) as u64;
+        let line_end = self
+            .partial
+            .iter()
+            .rposition(|byte| *byte == b'\n')
+            .map_or(0, |index| index + 1);
+        let new_partial = self.partial.split_off(line_end);
+        let mut full_lines = std::mem::replace(&mut self.partial, new_partial);
+        if self.partial.is_empty() {
+            full_lines.pop();
+        } else {
+            full_lines.extend_from_slice(&self.partial);
+        }
+        self.append(decode(full_lines), prev_partial_size > 0, window, cx);
     }
 
-    fn append(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = text.strip_suffix('\n').unwrap_or(&text).to_string();
-        let continues = !self.kinds.borrow().is_empty();
-        let total = self.kinds.borrow().len() + lines.split('\n').count();
+    fn append(
+        &mut self,
+        lines: String,
+        replace_last: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let replace_start = replace_last
+            .then(|| self.starts.borrow().last().copied())
+            .flatten();
+        let total = self.kinds.borrow().len() + lines.split('\n').count()
+            - usize::from(replace_start.is_some());
         if total > MAX_LINES + MAX_LINES / 5 {
             let mut all = self.editor.read(cx).text().to_string();
-            all.push('\n');
+            match replace_start {
+                Some(start) => all.truncate(start),
+                None => all.push('\n'),
+            }
             all.push_str(&lines);
             let kept = last_lines(&all, MAX_LINES).to_string();
             *self.kinds.borrow_mut() = classify_lines(kept.split('\n'), None);
@@ -707,6 +784,11 @@ impl LogView {
             .map(|fold| fold.start_line);
         let tail_was_folded = previous_tail
             .is_some_and(|start| self.editor.read(cx).display_map().is_folded_at(start));
+        if replace_start.is_some() {
+            self.kinds.borrow_mut().pop();
+            self.starts.borrow_mut().pop();
+        }
+        let continues = replace_start.is_none() && !self.kinds.borrow().is_empty();
         let prev = self.kinds.borrow().last().copied();
         let added = classify_lines(lines.split('\n'), prev);
         let text = if continues {
@@ -715,10 +797,10 @@ impl LogView {
             lines
         };
         self.kinds.borrow_mut().extend(added);
-        let base = self.editor.read(cx).text().len();
+        let edit_start = replace_start.unwrap_or_else(|| self.editor.read(cx).text().len());
         self.starts
             .borrow_mut()
-            .extend(line_starts(&text, base, !continues));
+            .extend(line_starts(&text, edit_start, !continues));
         self.update_folds();
         let folds = self.folds.borrow().clone();
         let collapse = self.collapse;
@@ -727,9 +809,12 @@ impl LogView {
             let scroll = state.scroll_y_f64();
             let selection = state.selected_range();
             let end = state.text().len();
-            state.set_selected_range(end..end, cx);
-            state.insert(text, window, cx);
-            state.set_selected_range(selection, cx);
+            state.set_selected_range(edit_start..end, cx);
+            state.replace(text, window, cx);
+            state.set_selected_range(
+                selection.start.min(edit_start)..selection.end.min(edit_start),
+                cx,
+            );
             let tail_folds: Vec<usize> = folds
                 .iter()
                 .rev()
@@ -762,6 +847,7 @@ impl LogView {
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.partial.clear();
         self.kinds.borrow_mut().clear();
         self.starts.borrow_mut().clear();
         self.folds.borrow_mut().clear();
