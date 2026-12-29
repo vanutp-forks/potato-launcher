@@ -22,8 +22,9 @@ use gpui_kit::component::{
     v_flex,
 };
 use gpui_kit::{
-    AppContext, Context, Entity, HighlightStyle, Hsla, IntoElement, ParentElement, Render,
-    SharedString, Styled, Subscription, Task, Window, div, prelude::*, relative, rems,
+    App, AppContext, ClickEvent, Context, Entity, HighlightStyle, Hsla, IntoElement, ParentElement,
+    Render, SharedString, StyleRefinement, Styled, Subscription, Task, WeakEntity, Window, div,
+    prelude::*, relative, rems,
 };
 use launcher_bridge::{BackendSender, LogViewOptions, MessageToBackend};
 use launcher_i18n as t;
@@ -521,6 +522,7 @@ pub struct LogView {
     live_path: PathBuf,
     source: PathBuf,
     files: Entity<SelectState<FileList>>,
+    toolbar: Entity<LogToolbar>,
     file_paths: Vec<PathBuf>,
     editor: Entity<EditorState>,
     starts: Rc<RefCell<Vec<usize>>>,
@@ -626,19 +628,24 @@ impl LogView {
             )
             .searchable(true)
         });
-        let subscriptions = vec![cx.subscribe_in(
-            &files,
-            window,
-            |this, _, event: &SelectEvent<FileList>, window, cx| {
-                let SelectEvent::Confirm(Some(path)) = event else {
-                    return;
-                };
-                if *path != this.source {
-                    this.source = path.clone();
-                    this.load(window, cx);
-                }
-            },
-        )];
+        let view = cx.entity().downgrade();
+        let toolbar = cx.new(|_| LogToolbar { view });
+        let subscriptions = vec![
+            cx.observe_self(|this, cx| this.toolbar.update(cx, |_, cx| cx.notify())),
+            cx.subscribe_in(
+                &files,
+                window,
+                |this, _, event: &SelectEvent<FileList>, window, cx| {
+                    let SelectEvent::Confirm(Some(path)) = event else {
+                        return;
+                    };
+                    if *path != this.source {
+                        this.source = path.clone();
+                        this.load(window, cx);
+                    }
+                },
+            ),
+        ];
 
         let list_paths = (live_path.clone(), game_dir);
         let poll = cx.spawn_in(window, async move |this, cx| {
@@ -675,6 +682,7 @@ impl LogView {
             source: live_path.clone(),
             live_path,
             files,
+            toolbar,
             file_paths,
             editor,
             starts,
@@ -987,6 +995,120 @@ impl LogView {
             .send(MessageToBackend::SetLauncherSettings(settings));
     }
 
+    fn render_toolbar(&self, view: &WeakEntity<Self>, cx: &App) -> impl IntoElement {
+        let empty = self.editor.read(cx).text().len() == 0;
+        let live_capable = !is_gz(&self.source);
+        let separator = || div().w(gpui_kit::px(1.)).h_4().mx_1().bg(cx.theme().border);
+
+        h_flex()
+            .gap_1()
+            .items_center()
+            .child(
+                div().w(rems(16.)).child(
+                    Select::new(&self.files)
+                        .small()
+                        .menu_width(rems(22.))
+                        .menu_max_h(rems(24.)),
+                ),
+            )
+            .child(div().flex_1())
+            .child(
+                Self::tool("log-find", IconName::Search, t::logs::find())
+                    .disabled(empty)
+                    .on_click(listener(view, |this, _, window, cx| {
+                        this.editor.update(cx, |state, cx| state.focus(window, cx));
+                        window.defer(cx, |window, cx| {
+                            window.dispatch_action(Box::new(Search), cx)
+                        });
+                    })),
+            )
+            .child(
+                Self::tool("log-wrap", IconName::TextWrap, t::logs::wrap())
+                    .selected(self.wrap)
+                    .on_click(listener(view, |this, _, window, cx| {
+                        this.wrap = !this.wrap;
+                        let wrap = this.wrap;
+                        this.editor
+                            .update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
+                        this.save_options(cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Self::tool("log-color", IconName::Palette, t::logs::color())
+                    .selected(self.colored.get())
+                    .on_click(listener(view, |this, _, _, cx| {
+                        this.colored.set(!this.colored.get());
+                        this.editor
+                            .update(cx, |state, cx| state.set_highlighter(LOG_LANGUAGE, cx));
+                        this.save_options(cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Self::tool("log-collapse", IconName::ListCollapse, t::logs::collapse())
+                    .selected(self.collapse)
+                    .on_click(listener(view, |this, _, _, cx| {
+                        this.set_collapse(!this.collapse, cx);
+                        this.save_options(cx);
+                    })),
+            )
+            .child(separator())
+            .child(
+                Self::tool("log-follow", IconName::Radio, t::logs::keep_updating())
+                    .selected(self.keep_updating && live_capable)
+                    .disabled(!live_capable)
+                    .on_click(listener(view, |this, _, window, cx| {
+                        this.keep_updating = !this.keep_updating;
+                        if this.keep_updating {
+                            this.poll(window, cx);
+                        }
+                        this.save_options(cx);
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Self::tool("log-bottom", IconName::ArrowDownToLine, t::logs::bottom())
+                    .disabled(empty)
+                    .on_click(listener(view, |this, _, _, cx| {
+                        this.editor
+                            .update(cx, |state, cx| state.set_scroll_y_f64(SCROLL_TO_END, cx));
+                    })),
+            )
+            .child(
+                Self::tool("log-clear", IconName::Eraser, t::logs::clear())
+                    .disabled(empty)
+                    .on_click(listener(view, |this, _, window, cx| this.clear(window, cx))),
+            )
+            .child(separator())
+            .child(if empty {
+                Self::tool("log-copy", IconName::Copy, t::common::copy())
+                    .disabled(true)
+                    .into_any_element()
+            } else {
+                let editor = self.editor.clone();
+                Clipboard::new("log-copy")
+                    .small()
+                    .tooltip(t::common::copy())
+                    .value_fn(move |_, cx| editor.read(cx).text().to_string().into())
+                    .into_any_element()
+            })
+            .child(
+                Self::tool("log-upload", IconName::Upload, t::logs::upload())
+                    .disabled(empty)
+                    .on_click(listener(view, |this, _, window, cx| {
+                        this.confirm_upload(window, cx)
+                    })),
+            )
+            .child(
+                Self::tool("log-open", IconName::ExternalLink, t::logs::open_file())
+                    .disabled(self.missing)
+                    .on_click(listener(view, |this, _, _, _| {
+                        let _ = crate::pages::common::open_path(&this.source);
+                    })),
+            )
+    }
+
     fn tool(id: &'static str, icon: IconName, tooltip: impl Into<SharedString>) -> Button {
         Button::new(id).small().ghost().icon(icon).tooltip(tooltip)
     }
@@ -995,123 +1117,15 @@ impl LogView {
 impl Render for LogView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let empty = self.editor.read(cx).text().len() == 0;
-        let live_capable = !is_gz(&self.source);
-        let separator = || div().w(gpui_kit::px(1.)).h_4().mx_1().bg(cx.theme().border);
 
         v_flex()
             .size_full()
             .min_h_0()
             .gap_2()
             .child(
-                h_flex()
-                    .gap_1()
-                    .items_center()
-                    .child(
-                        div().w(rems(16.)).child(
-                            Select::new(&self.files)
-                                .small()
-                                .menu_width(rems(22.))
-                                .menu_max_h(rems(24.)),
-                        ),
-                    )
-                    .child(div().flex_1())
-                    .child(
-                        Self::tool("log-find", IconName::Search, t::logs::find())
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.editor.update(cx, |state, cx| state.focus(window, cx));
-                                window.defer(cx, |window, cx| {
-                                    window.dispatch_action(Box::new(Search), cx)
-                                });
-                            })),
-                    )
-                    .child(
-                        Self::tool("log-wrap", IconName::TextWrap, t::logs::wrap())
-                            .selected(self.wrap)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.wrap = !this.wrap;
-                                let wrap = this.wrap;
-                                this.editor
-                                    .update(cx, |state, cx| state.set_soft_wrap(wrap, window, cx));
-                                this.save_options(cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Self::tool("log-color", IconName::Palette, t::logs::color())
-                            .selected(self.colored.get())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.colored.set(!this.colored.get());
-                                this.editor.update(cx, |state, cx| {
-                                    state.set_highlighter(LOG_LANGUAGE, cx)
-                                });
-                                this.save_options(cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Self::tool("log-collapse", IconName::ListCollapse, t::logs::collapse())
-                            .selected(self.collapse)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.set_collapse(!this.collapse, cx);
-                                this.save_options(cx);
-                            })),
-                    )
-                    .child(separator())
-                    .child(
-                        Self::tool("log-follow", IconName::Radio, t::logs::keep_updating())
-                            .selected(self.keep_updating && live_capable)
-                            .disabled(!live_capable)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.keep_updating = !this.keep_updating;
-                                if this.keep_updating {
-                                    this.poll(window, cx);
-                                }
-                                this.save_options(cx);
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Self::tool("log-bottom", IconName::ArrowDownToLine, t::logs::bottom())
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.editor.update(cx, |state, cx| {
-                                    state.set_scroll_y_f64(SCROLL_TO_END, cx)
-                                });
-                            })),
-                    )
-                    .child(
-                        Self::tool("log-clear", IconName::Eraser, t::logs::clear())
-                            .disabled(empty)
-                            .on_click(cx.listener(|this, _, window, cx| this.clear(window, cx))),
-                    )
-                    .child(separator())
-                    .child(if empty {
-                        Self::tool("log-copy", IconName::Copy, t::common::copy())
-                            .disabled(true)
-                            .into_any_element()
-                    } else {
-                        let editor = self.editor.clone();
-                        Clipboard::new("log-copy")
-                            .small()
-                            .tooltip(t::common::copy())
-                            .value_fn(move |_, cx| editor.read(cx).text().to_string().into())
-                            .into_any_element()
-                    })
-                    .child(
-                        Self::tool("log-upload", IconName::Upload, t::logs::upload())
-                            .disabled(empty)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.confirm_upload(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Self::tool("log-open", IconName::ExternalLink, t::logs::open_file())
-                            .disabled(self.missing)
-                            .on_click(cx.listener(|this, _, _, _| {
-                                let _ = crate::pages::common::open_path(&this.source);
-                            })),
-                    ),
+                self.toolbar
+                    .clone()
+                    .cached(StyleRefinement::default().w_full().h_6().flex_none()),
             )
             .child(
                 div()
@@ -1137,5 +1151,31 @@ impl Render for LogView {
                         )
                     }),
             )
+    }
+}
+
+fn listener(
+    view: &WeakEntity<LogView>,
+    f: impl Fn(&mut LogView, &ClickEvent, &mut Window, &mut Context<LogView>) + 'static,
+) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    let view = view.clone();
+    move |event, window, cx| {
+        let _ = view.update(cx, |this, cx| f(this, event, window, cx));
+    }
+}
+
+struct LogToolbar {
+    view: WeakEntity<LogView>,
+}
+
+impl Render for LogToolbar {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        match self.view.upgrade() {
+            Some(view) => view
+                .read(cx)
+                .render_toolbar(&self.view, cx)
+                .into_any_element(),
+            None => div().into_any_element(),
+        }
     }
 }
