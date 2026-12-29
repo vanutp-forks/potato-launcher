@@ -623,6 +623,7 @@ pub struct InputBaseState<M: InputModeKind> {
     pub(super) longest_line_width: Cell<Option<(LongestLineKey, Pixels)>>,
     /// Cell geometry of long visible lines, shaped one window at a time.
     pub(super) long_lines: std::cell::RefCell<super::long_lines::LongLineCache>,
+    pub(super) shaped_lines: std::cell::RefCell<super::shaped_lines::ShapedLineCache>,
     pub(super) editor_paddings: Edges<Pixels>,
     /// The style this state paints with: what was projected onto it, with
     /// every colour left unset resolved from the palette that is current. It
@@ -1212,6 +1213,7 @@ impl<M: InputModeKind> InputBaseState<M> {
             gutter_order: GutterColumn::DEFAULT_ORDER,
             longest_line_width: Cell::new(None),
             long_lines: Default::default(),
+            shaped_lines: Default::default(),
             editor_paddings: Edges::default(),
             deferred_scroll_offset: None,
             placeholder: SharedString::default(),
